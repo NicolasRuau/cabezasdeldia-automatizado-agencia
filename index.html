@@ -303,7 +303,8 @@
       'ENTRE RIOS': 'ENTRE RIOS',
       'MONTEVIDEO': 'MONTEVIDEO',
       'ORO URUGUAY': 'MONTEVIDEO',
-      'URUGUAY': 'MONTEVIDEO'
+      'URUGUAY': 'MONTEVIDEO',
+      'URUGUAYA': 'MONTEVIDEO'
     };
 
     const MAPA_TURNO_TEXTO = {
@@ -311,6 +312,7 @@
       'LA PREVIA': 'LA PREVIA',
       'PRIMERA': 'PRIMERA',
       'PRIMERO': 'PRIMERA',
+      'EL PRIMERO': 'PRIMERA',
       'MATUTINA': 'MATUTINA',
       'MATUTINO': 'MATUTINA',
       'VESPERTINA': 'VESPERTINA',
@@ -319,9 +321,10 @@
       'NOCTURNO': 'NOCTURNA'
     };
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_v5';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_v5';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_v5';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_v6';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_v6';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_v6';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_v6';
 
     const VENTANAS_SORTEO = {
       'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 15 },
@@ -334,6 +337,7 @@
     let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
     let manuales = JSON.parse(localStorage.getItem(MANUAL_KEY)) || {};
     let ultimoBorrado = JSON.parse(localStorage.getItem(BORRADO_KEY)) || {};
+    let valoresBorrados = JSON.parse(localStorage.getItem(BORRADOS_VALORES_KEY)) || {};
     let estadoSabado15 = false;
 
     let editando = false;
@@ -405,11 +409,21 @@
         if (!ventana) return;
 
         if (minutosActuales >= ventana.borrarMin && ultimoBorrado[sorteo] !== hoy) {
+          const snapshotViejo = {};
           LOTERIAS.forEach((loteria) => {
             const key = `${sorteo}_${loteria}`;
+            if (datos[key]) {
+              snapshotViejo[key] = datos[key];
+            }
             delete datos[key];
             delete manuales[key];
           });
+
+          if (Object.keys(snapshotViejo).length > 0) {
+            valoresBorrados[sorteo] = { fecha: hoy, valores: snapshotViejo };
+            localStorage.setItem(BORRADOS_VALORES_KEY, JSON.stringify(valoresBorrados));
+          }
+
           ultimoBorrado[sorteo] = hoy;
           huboCambios = true;
         }
@@ -448,98 +462,6 @@
       dot.classList.add(online ? 'online' : 'offline');
     }
 
-    async function leerQuinielaNacional(sorteoBusqueda, ahora) {
-      const fechaHoyCorta = obtenerFechaCortaHoy(ahora);
-      const nombreLimpio = sorteoBusqueda.replace('LA ', '');
-      const urlPathCapital = nombreLimpio.charAt(0).toUpperCase() + nombreLimpio.slice(1).toLowerCase();
-      const urlPathLower = nombreLimpio.toLowerCase();
-
-      const rutas = [
-        `${PROXY_NACIONAL}/${urlPathCapital}?t=${Date.now()}`,
-        `${PROXY_NACIONAL}/${urlPathLower}?t=${Date.now()}`,
-        `${PROXY_NACIONAL}/?t=${Date.now()}`
-      ];
-
-      let html = null;
-      for (const ruta of rutas) {
-        try {
-          const resp = await fetch(ruta, { cache: 'no-store' });
-          if (resp.ok) {
-            html = await resp.text();
-            break;
-          }
-        } catch (e) {}
-      }
-
-      if (!html) return { ok: false, extraidos: {} };
-
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const textoPagina = normalizarTexto(doc.body ? doc.body.textContent : '');
-      const extraidos = {};
-
-      // Método A: Lee la frase descriptiva exacta de cada lotería con fecha verificada
-      // Ej: "5493: EL CINCO MIL ... ES EL PRIMER PREMIO DE LA QUINIELA SANTA FE, TURNO PRIMERA DEL DIA VIERNES 11/12/26"
-      const regexFrase = /\b(\d{3,4})\s*:\s*[^.]{5,140}?\bPRIMER PREMIO DE LA QUINIELA\s+(CIUDAD|NACIONAL|BUENOS AIRES|PROVINCIA|CORDOBA|SANTA FE|ENTRE RIOS)\s*,?\s*TURNO\s+(PREVIA|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\s+DEL DIA\s+[A-Z]+\s+(\d{2}\/\d{2}\/\d{2})/g;
-      let matchFrase;
-      while ((matchFrase = regexFrase.exec(textoPagina)) !== null) {
-        const rawNum = matchFrase[1];
-        const loteria = MAPA_LOTERIA_TEXTO[matchFrase[2]];
-        const sorteo = MAPA_TURNO_TEXTO[matchFrase[3]];
-        const fechaDoc = matchFrase[4];
-
-        if (!loteria || !sorteo || fechaDoc !== fechaHoyCorta) continue;
-        if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) continue;
-
-        const numero = formatearNumeroLoteria(loteria, rawNum);
-        if (numero !== '0000') {
-          extraidos[`${sorteo}_${loteria}`] = numero;
-        }
-      }
-
-      // Método B: Lee cada tabla individual verificando que su encabezado nombre UNA sola jurisdicción y la fecha sea hoy
-      if (textoPagina.includes(fechaHoyCorta)) {
-        const tablas = doc.querySelectorAll('table');
-        tablas.forEach((tabla) => {
-          const primeraFila = tabla.querySelector('caption, thead, tr');
-          const textoHeader = normalizarTexto(primeraFila ? primeraFila.textContent : '');
-          if (!textoHeader || textoHeader.length > 80) return;
-
-          const loteriasEnHeader = Object.entries(MAPA_LOTERIA_TEXTO)
-            .filter(([alias]) => textoHeader.includes(alias))
-            .map(([, norm]) => norm);
-          const unicasLoterias = [...new Set(loteriasEnHeader)];
-          if (unicasLoterias.length !== 1) return;
-
-          const loteria = unicasLoterias[0];
-          const turnoMatch = Object.entries(MAPA_TURNO_TEXTO).find(([alias]) => textoHeader.includes(alias));
-          const sorteo = turnoMatch ? turnoMatch[1] : sorteoBusqueda;
-
-          if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) return;
-
-          const textoTabla = normalizarTexto(tabla.textContent);
-          const regexPremios = /\b(0?[1-9]|1[0-9]|20)\s+(\d{3,4})\b/g;
-          let m;
-          const nums = [];
-          let cabeza = null;
-
-          while ((m = regexPremios.exec(textoTabla)) !== null) {
-            const pos = parseInt(m[1], 10) - 1;
-            const num = formatearNumeroLoteria(loteria, m[2]);
-            if (num !== '2026' && num !== '2027' && pos >= 0 && pos < 20) {
-              nums.push(num);
-              if (pos === 0) cabeza = num;
-            }
-          }
-
-          if (nums.length >= 10 && new Set(nums).size >= 5 && cabeza && cabeza !== '0000') {
-            extraidos[`${sorteo}_${loteria}`] = cabeza;
-          }
-        });
-      }
-
-      return { ok: true, extraidos };
-    }
-
     async function leerJugandoOnline(ahora) {
       try {
         const resp = await fetch(`${PROXY_JUGANDO}/?t=${Date.now()}`, { cache: 'no-store' });
@@ -554,16 +476,7 @@
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const textoPagina = normalizarTexto(doc.body ? doc.body.textContent : '');
 
-        const meses = [
-          'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
-          'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
-        ];
-        const diaHoy = ahora.getDate();
-        const mesHoy = meses[ahora.getMonth()];
-        const patronFechaHoy = new RegExp(`\\b${diaHoy}\\s+DE\\s+${mesHoy}\\b`);
-
-        // Solo toma la tabla resumen de JugandoOnline si corresponde al día de hoy
-        if (!patronFechaHoy.test(textoPagina)) {
+        if (textoPagina.includes('RESULTADOS DE LAS QUINIELAS DE AYER')) {
           return { ok: true, extraidos: {} };
         }
 
@@ -593,15 +506,30 @@
               return;
             }
 
-            if (!mapaCols) return;
-
             const nombreJur = normalizarTexto(celdas[0].textContent);
             const loteria = MAPA_LOTERIA_TEXTO[nombreJur];
             if (!loteria) return;
 
-            Object.entries(mapaCols).forEach(([idxStr, sorteo]) => {
+            // Si la tabla no tenía fila de texto con nombres de turnos, usa el orden fijo de columnas
+            const columnasUsar = mapaCols || (celdas.length >= 6 ? {
+              1: 'LA PREVIA',
+              2: 'PRIMERA',
+              3: 'MATUTINA',
+              4: 'VESPERTINA',
+              5: 'NOCTURNA'
+            } : null);
+
+            if (!columnasUsar) return;
+
+            Object.entries(columnasUsar).forEach(([idxStr, sorteoOriginal]) => {
               const celdaVal = celdas[parseInt(idxStr, 10)];
               if (!celdaVal) return;
+
+              let sorteo = sorteoOriginal;
+              if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
+                sorteo = 'MATUTINA';
+              }
+
               if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) return;
 
               const matchNum = normalizarTexto(celdaVal.textContent).match(/\b(\d{3,4})\b/);
@@ -621,6 +549,42 @@
       }
     }
 
+    async function leerQuinielaNacionalPrincipal(ahora) {
+      const fechaHoyCorta = obtenerFechaCortaHoy(ahora);
+
+      try {
+        const resp = await fetch(`${PROXY_NACIONAL}/?t=${Date.now()}`, { cache: 'no-store' });
+        if (!resp.ok) return { ok: false, extraidos: {} };
+
+        const html = await resp.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const textoPagina = normalizarTexto(doc.body ? doc.body.textContent : '');
+        const extraidos = {};
+
+        // Captura el resultado en vivo de la portada verificando fecha exacta (ej: 11/12/26)
+        const regexFrase = /\b(\d{3,4})\s*:\s*[^.]{5,140}?\bPRIMER PREMIO DE LA QUINIELA\s+(CIUDAD|NACIONAL|BUENOS AIRES|PROVINCIA|CORDOBA|SANTA FE|ENTRE RIOS)\s*,?\s*TURNO\s+(PREVIA|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\s+DEL DIA\s+[A-Z]+\s+(\d{2}\/\d{2}\/\d{2})/g;
+        let matchFrase;
+        while ((matchFrase = regexFrase.exec(textoPagina)) !== null) {
+          const rawNum = matchFrase[1];
+          const loteria = MAPA_LOTERIA_TEXTO[matchFrase[2]];
+          const sorteo = MAPA_TURNO_TEXTO[matchFrase[3]];
+          const fechaDoc = matchFrase[4];
+
+          if (!loteria || !sorteo || fechaDoc !== fechaHoyCorta) continue;
+          if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) continue;
+
+          const numero = formatearNumeroLoteria(loteria, rawNum);
+          if (numero !== '0000') {
+            extraidos[`${sorteo}_${loteria}`] = numero;
+          }
+        }
+
+        return { ok: true, extraidos };
+      } catch (e) {
+        return { ok: false, extraidos: {} };
+      }
+    }
+
     async function sincronizarResultados() {
       const ahora = new Date();
       verificarBorradoAutomatico(ahora);
@@ -628,26 +592,43 @@
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
       if (minActual < 7 * 60 + 30) return;
 
-      const tareas = [leerJugandoOnline(ahora)];
-      SORTEOS.forEach((sorteo) => {
-        if (!estaEnPausaPreSorteo(sorteo, ahora)) {
-          tareas.push(leerQuinielaNacional(sorteo, ahora));
-        }
-      });
+      const resultados = await Promise.all([
+        leerJugandoOnline(ahora),
+        leerQuinielaNacionalPrincipal(ahora)
+      ]);
 
-      const resultados = await Promise.all(tareas);
       const algunaOk = resultados.some((r) => r.ok);
       setEstadoConexion(algunaOk);
 
-      let huboCambios = false;
+      const combinado = {};
       resultados.forEach((res) => {
         Object.entries(res.extraidos).forEach(([key, valor]) => {
-          const [sorteo] = key.split('_');
-          if (estaEnPausaPreSorteo(sorteo, ahora)) return;
-          if (manuales[key]) return;
+          combinado[key] = valor;
+        });
+      });
 
-          if (datos[key] !== valor) {
-            datos[key] = valor;
+      const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
+      let huboCambios = false;
+
+      SORTEOS.forEach((sorteo) => {
+        if (estaEnPausaPreSorteo(sorteo, ahora)) return;
+
+        const clavesSorteo = Object.keys(combinado).filter((k) => k.startsWith(`${sorteo}_`));
+        if (clavesSorteo.length === 0) return;
+
+        const borradoHoy = valoresBorrados[sorteo];
+        if (
+          borradoHoy &&
+          borradoHoy.fecha === hoy &&
+          clavesSorteo.every((k) => borradoHoy.valores[k] === combinado[k])
+        ) {
+          return;
+        }
+
+        clavesSorteo.forEach((key) => {
+          if (manuales[key]) return;
+          if (datos[key] !== combinado[key]) {
+            datos[key] = combinado[key];
             huboCambios = true;
           }
         });
