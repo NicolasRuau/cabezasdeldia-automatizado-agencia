@@ -281,9 +281,9 @@
   <script>
     // URL de Vercel (se usa automáticamente cuando corre como APK en el Watch Onn)
     const VERCEL_BASE_URL = 'https://cabezasdeldia-automatizado-agencia-beige.vercel.app';
-    const PROXY_NOTITIMBA = window.location.protocol.startsWith('http')
-      ? '/proxy-notitimba'
-      : `${VERCEL_BASE_URL}/proxy-notitimba`;
+    const NOTITIMBA_URL = window.location.protocol.startsWith('http')
+      ? '/notitimba'
+      : `${VERCEL_BASE_URL}/notitimba`;
 
     const SORTEOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
@@ -319,10 +319,10 @@
       'NOCTURNO': 'NOCTURNA'
     };
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_notitimba_v1';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_notitimba_v1';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_notitimba_v1';
-    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_notitimba_v1';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_notitimba_v2';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_notitimba_v2';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_notitimba_v2';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_notitimba_v2';
 
     // Horario de borrado y ventana de pausa antes de cada sorteo
     const VENTANAS_SORTEO = {
@@ -458,7 +458,6 @@
 
       if (patronHoy.test(textoPagina)) return true;
 
-      // Si muestra explícitamente otra fecha ("Resultados del día ..."), evita cargar números de ayer
       const matchOtraFecha = textoPagina.match(/RESULTADOS DEL DIA[^0-9]{0,20}(\d{1,2})\s+DE\s+([A-Z]+)/);
       if (matchOtraFecha) {
         return parseInt(matchOtraFecha[1], 10) === dia && matchOtraFecha[2] === mes;
@@ -467,12 +466,20 @@
       return true;
     }
 
+    function formatearNumeroLoteria(loteria, rawNum) {
+      let numero = rawNum;
+      if (loteria !== 'MONTEVIDEO' && numero.length === 3) {
+        numero = '0' + numero;
+      }
+      return numero;
+    }
+
     async function sincronizarNotiTimba() {
       const ahora = new Date();
       verificarBorradoAutomatico(ahora);
 
       try {
-        const respuesta = await fetch(`${PROXY_NOTITIMBA}/lots/?t=${Date.now()}`, {
+        const respuesta = await fetch(`${NOTITIMBA_URL}?t=${Date.now()}`, {
           cache: 'no-store'
         });
 
@@ -481,7 +488,6 @@
           return;
         }
 
-        // NotiTimba suele usar ISO-8859-1 para los acentos; decodifica evitando caracteres rotos
         const buffer = await respuesta.arrayBuffer();
         let html = new TextDecoder('utf-8').decode(buffer);
         if (html.includes('\uFFFD')) {
@@ -500,6 +506,7 @@
         const extraidos = {};
         const tablas = doc.querySelectorAll('table');
 
+        // 1) Lee la tabla resumen principal de NotiTimba
         tablas.forEach((tabla) => {
           const filas = tabla.querySelectorAll('tr');
           let mapaColumnas = null;
@@ -508,7 +515,6 @@
             const celdas = Array.from(fila.querySelectorAll('th, td'));
             if (celdas.length < 2) return;
 
-            // Detecta fila de encabezados de sorteos (PREVIA, PRIMERO, MATUTINA, VESPERTINA, NOCTURNA)
             const posiblesCols = {};
             let colsDetectadas = 0;
 
@@ -536,7 +542,6 @@
               if (!celdaValor) return;
 
               let sorteo = sorteoOriginal;
-              // En Uruguay el sorteo de las 15:00 se denomina "Vespertina" y ocupa la fila Matutina
               if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
                 sorteo = 'MATUTINA';
               }
@@ -548,17 +553,52 @@
               const matchNum = textoValor.match(/\b(\d{3,4})\b/);
               if (!matchNum) return;
 
-              let numero = matchNum[1];
-              if (loteria !== 'MONTEVIDEO' && numero.length === 3) {
-                numero = '0' + numero;
-              }
-
+              const numero = formatearNumeroLoteria(loteria, matchNum[1]);
               if (numero !== '0000') {
                 extraidos[`${sorteo}_${loteria}`] = numero;
               }
             });
           });
         });
+
+        // 2) Lee los anuncios en vivo durante "SORTEANDO" (ej: "Santa Fe Primera - Salió el 5493 a la cabeza")
+        const regexCabezaVivo = /(PROVINCIA|CIUDAD|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO|URUGUAY)\s+(LA PREVIA|PREVIA|EL PRIMERO|PRIMERO|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\s*[-–]?\s*SALIO EL\s+(\d{3,4})\s+A LA CABEZA/g;
+        let matchVivo;
+        while ((matchVivo = regexCabezaVivo.exec(textoCompleto)) !== null) {
+          const loteria = MAPA_LOTERIAS_NOTITIMBA[matchVivo[1]];
+          let sorteo = MAPA_COLUMNAS_NOTITIMBA[matchVivo[2]];
+          if (!loteria || !sorteo) continue;
+
+          if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
+            sorteo = 'MATUTINA';
+          }
+          if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) continue;
+
+          const numero = formatearNumeroLoteria(loteria, matchVivo[3]);
+          if (numero !== '0000') {
+            extraidos[`${sorteo}_${loteria}`] = numero;
+          }
+        }
+
+        // 3) Lee tablas individuales en vivo de Provincia y Ciudad ("RESULTADOS PROVISORIOS del sorteo ...")
+        const matchSorteoVivo = textoCompleto.match(/DEL SORTEO\s+"([^"]+)"/);
+        if (matchSorteoVivo) {
+          const sorteoVivo = MAPA_COLUMNAS_NOTITIMBA[normalizarTexto(matchSorteoVivo[1])];
+          if (sorteoVivo && !estaEnPausaPreSorteo(sorteoVivo, ahora)) {
+            tablas.forEach((tabla) => {
+              const txtTabla = normalizarTexto(tabla.textContent);
+              let loteriaVivo = null;
+              if (txtTabla.includes('LOTERIA DE LA PROVINCIA')) loteriaVivo = 'PROVINCIA';
+              else if (txtTabla.includes('LOTERIA DE LA CIUDAD')) loteriaVivo = 'CIUDAD';
+              if (!loteriaVivo) return;
+
+              const matchPrimero = txtTabla.match(/\b1\s+(\d{4})\b/);
+              if (matchPrimero && matchPrimero[1] !== '0000') {
+                extraidos[`${sorteoVivo}_${loteriaVivo}`] = matchPrimero[1];
+              }
+            });
+          }
+        }
 
         const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
         let huboCambios = false;
@@ -569,7 +609,6 @@
           const clavesSorteo = Object.keys(extraidos).filter((k) => k.startsWith(`${sorteo}_`));
           if (clavesSorteo.length === 0) return;
 
-          // Evita re-cargar los números de ayer si NotiTimba todavía no actualizó ese turno
           const borradoHoy = valoresBorrados[sorteo];
           if (
             borradoHoy &&
@@ -662,10 +701,10 @@
 
       if (nuevoValor === '') {
         delete datos[key];
-        delete manuales[key]; // Al borrar con Supr vuelve a permitir carga automática
+        delete manuales[key];
       } else {
         datos[key] = nuevoValor;
-        manuales[key] = true; // Protege el número cargado a mano
+        manuales[key] = true;
       }
       guardarDatos();
 

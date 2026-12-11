@@ -1,7 +1,7 @@
 {
   "headers": [
     {
-      "source": "/proxy-notitimba/(.*)",
+      "source": "/notitimba",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" }
@@ -10,8 +10,8 @@
   ],
   "rewrites": [
     {
-      "source": "/proxy-notitimba/:match*",
-      "destination": "https://notitimba.com/:match*"
+      "source": "/notitimba",
+      "destination": "https://notitimba.com/lots/"
     }
   ]
 }
