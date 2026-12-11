@@ -25,6 +25,10 @@
       user-select: none;
     }
 
+    body.hide-cursor, body.hide-cursor * {
+      cursor: none !important;
+    }
+
     .container {
       display: flex;
       flex-direction: column;
@@ -204,7 +208,7 @@
       font-weight: 900;
     }
 
-    /* Celda actualmente en edición */
+    /* Celda actualmente en edición manual */
     td.cell.editing {
       background-color: #fff59d !important;
       box-shadow: inset 0 0 0 5px #000b9e;
@@ -275,26 +279,35 @@
   </div>
 
   <script>
-    // URL de tu proyecto en Vercel (usada cuando corre como APK en el Watch Onn)
-    const VERCEL_BASE_URL = 'https://cabezasdeldia-automatizado-agencia-rp5.vercel.app';
-    const API_URL = window.location.protocol.startsWith('http')
-      ? '/api/cabezas'
-      : `${VERCEL_BASE_URL}/api/cabezas`;
+    // URL de Vercel (se usa automáticamente cuando corre como APK en el Watch Onn)
+    const VERCEL_BASE_URL = 'https://cabezasdeldia-automatizado-agencia-beige.vercel.app';
+    const PROXY_NACIONAL = window.location.protocol.startsWith('http')
+      ? '/proxy-nacional'
+      : `${VERCEL_BASE_URL}/proxy-nacional`;
 
     const SORTEOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_auto_v1';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_v1';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_auto_v1';
+    const ALIAS_LOTERIAS = {
+      'PROVINCIA':  ['PROVINCIA', 'BUENOS AIRES'],
+      'CIUDAD':     ['CIUDAD', 'NACIONAL'],
+      'SANTA FE':   ['SANTA FE', 'SANTA FÉ'],
+      'CORDOBA':    ['CORDOBA', 'CÓRDOBA'],
+      'ENTRE RIOS': ['ENTRE RIOS', 'ENTRE RÍOS'],
+      'MONTEVIDEO': ['ORO URUGUAY', 'MONTEVIDEO']
+    };
+
+    const STORAGE_KEY = 'cabezas_agencia_ruau_auto_v2';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_v2';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_auto_v2';
 
     const HORARIOS_BORRADO = {
-      'LA PREVIA':  { h: 10, m: 5 },
-      'PRIMERA':    { h: 11, m: 50 },
-      'MATUTINA':   { h: 14, m: 20 },
-      'VESPERTINA': { h: 17, m: 50 },
-      'NOCTURNA':   { h: 20, m: 40 }
+      'LA PREVIA':  { h: 10, m: 10 },
+      'PRIMERA':    { h: 11, m: 55 },
+      'MATUTINA':   { h: 14, m: 55 },
+      'VESPERTINA': { h: 17, m: 55 },
+      'NOCTURNA':   { h: 20, m: 55 }
     };
 
     let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
@@ -379,30 +392,90 @@
       verificarBorradoAutomatico(ahora);
     }
 
-    async function sincronizarResultados() {
+    function setEstadoConexion(online) {
       const dot = document.getElementById('syncDot');
+      if (!dot) return;
+      dot.classList.remove('online', 'offline');
+      dot.classList.add(online ? 'online' : 'offline');
+    }
+
+    async function extraerSorteoDeNacional(sorteoBusqueda) {
+      const nombreLimpio = sorteoBusqueda.replace('LA ', '');
+      const urlPathCapital = nombreLimpio.charAt(0).toUpperCase() + nombreLimpio.slice(1).toLowerCase();
+      const urlPathLower = nombreLimpio.toLowerCase();
+
       try {
-        const resp = await fetch(`${API_URL}?t=${Date.now()}`, { cache: 'no-store' });
-        if (!resp.ok) throw new Error('Error HTTP');
+        let respuesta = await fetch(`${PROXY_NACIONAL}/${urlPathCapital}`);
+        if (!respuesta.ok) respuesta = await fetch(`${PROXY_NACIONAL}/${urlPathLower}`);
+        if (!respuesta.ok) respuesta = await fetch(`${PROXY_NACIONAL}/`);
 
-        const payload = await resp.json();
-        if (!payload.ok) throw new Error('Respuesta inválida');
+        if (!respuesta.ok) return false;
 
-        if (dot) {
-          dot.classList.remove('offline');
-          dot.classList.add('online');
-        }
-
-        // Solo carga resultados si corresponden a la fecha de hoy
-        if (!payload.es_hoy || !payload.resultados) return;
-
+        const html = await respuesta.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const bloques = doc.querySelectorAll('table, div, section, article, tbody');
         let huboCambios = false;
-        Object.entries(payload.resultados).forEach(([key, valor]) => {
-          // No pisa celdas que se cargaron o corrigieron a mano
-          if (manuales[key]) return;
 
-          if (valor && datos[key] !== valor) {
-            datos[key] = valor;
+        const loteriasDelSorteo = ['LA PREVIA', 'PRIMERA'].includes(sorteoBusqueda)
+          ? ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS']
+          : ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
+
+        loteriasDelSorteo.forEach((jurId) => {
+          if (estaDeshabilitado(jurId, sorteoBusqueda)) return;
+
+          const key = `${sorteoBusqueda}_${jurId}`;
+          if (manuales[key]) return; // Respeta ediciones manuales
+
+          const aliasArray = ALIAS_LOTERIAS[jurId] || [jurId];
+          let cabezaValida = null;
+
+          bloques.forEach((bloque) => {
+            const textoLimpio = bloque.innerHTML
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/\b([0-9]{1,2})(mo|do|ro|to|vo|no|er|ma|da|ra|ta|va|na)\b/gi, '$1')
+              .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ]/g, ' ')
+              .replace(/\s+/g, ' ')
+              .toUpperCase();
+
+            const coincide = aliasArray.some((alias) => textoLimpio.includes(alias));
+            if (!coincide) return;
+
+            const regex = /\b(0?[1-9]|1[0-9]|20)\s+(\d{2,4})\b/g;
+            let match;
+            const numerosExtraidos = [];
+            let cabezaBloque = null;
+
+            while ((match = regex.exec(textoLimpio)) !== null) {
+              const posicion = parseInt(match[1], 10) - 1;
+              let numero = match[2];
+
+              if (jurId !== 'MONTEVIDEO') {
+                if (numero.length === 3) numero = '0' + numero;
+                if (numero.length === 2) numero = '00' + numero;
+                if (numero.length === 1) numero = '000' + numero;
+              }
+
+              if (numero !== '2026' && numero !== '2027' && posicion >= 0 && posicion < 20) {
+                numerosExtraidos.push(numero);
+                if (posicion === 0) {
+                  cabezaBloque = numero;
+                }
+              }
+            }
+
+            // Validación anti-basura: descarta tablas preliminares con números repetidos (ej: "0010")
+            const unicos = new Set(numerosExtraidos);
+            if (numerosExtraidos.length >= 5 && unicos.size <= 2) {
+              return;
+            }
+
+            if (cabezaBloque && cabezaBloque !== '0000') {
+              cabezaValida = cabezaBloque;
+            }
+          });
+
+          if (cabezaValida && datos[key] !== cabezaValida) {
+            datos[key] = cabezaValida;
             huboCambios = true;
           }
         });
@@ -411,11 +484,41 @@
           guardarDatos();
           renderCabezasTable();
         }
-      } catch (err) {
-        if (dot) {
-          dot.classList.remove('online');
-          dot.classList.add('offline');
-        }
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    async function gestorHorariosAgencia() {
+      const now = new Date();
+      verificarBorradoAutomatico(now);
+
+      const h = now.getHours();
+      const m = now.getMinutes();
+      const timeNum = h * 100 + m;
+
+      const tareas = [];
+
+      if ((timeNum >= 730 && timeNum <= 1009) || (timeNum >= 1015 && timeNum <= 2359)) {
+        tareas.push(extraerSorteoDeNacional('LA PREVIA'));
+      }
+      if ((timeNum >= 730 && timeNum <= 1154) || (timeNum >= 1200 && timeNum <= 2359)) {
+        tareas.push(extraerSorteoDeNacional('PRIMERA'));
+      }
+      if ((timeNum >= 730 && timeNum <= 1454) || (timeNum >= 1500 && timeNum <= 2359)) {
+        tareas.push(extraerSorteoDeNacional('MATUTINA'));
+      }
+      if ((timeNum >= 730 && timeNum <= 1754) || (timeNum >= 1800 && timeNum <= 2359)) {
+        tareas.push(extraerSorteoDeNacional('VESPERTINA'));
+      }
+      if ((timeNum >= 730 && timeNum <= 2054) || (timeNum >= 2100 && timeNum <= 2359)) {
+        tareas.push(extraerSorteoDeNacional('NOCTURNA'));
+      }
+
+      if (tareas.length > 0) {
+        const resultados = await Promise.all(tareas);
+        setEstadoConexion(resultados.some(Boolean));
       }
     }
 
@@ -484,10 +587,10 @@
 
       if (nuevoValor === '') {
         delete datos[key];
-        delete manuales[key]; // Si se borra con Supr, vuelve a permitir carga automática
+        delete manuales[key]; // Al borrar con Supr vuelve a permitir actualización automática
       } else {
         datos[key] = nuevoValor;
-        manuales[key] = true; // Marca edición manual para que no la pise el refresco
+        manuales[key] = true; // Protege el número cargado a mano
       }
       guardarDatos();
 
@@ -615,15 +718,28 @@
       }
     }, true);
 
+    let timerMouse;
+    function resetearMouse() {
+      document.body.classList.remove('hide-cursor');
+      clearTimeout(timerMouse);
+      timerMouse = setTimeout(() => {
+        document.body.classList.add('hide-cursor');
+      }, 10000);
+    }
+    window.addEventListener('mousemove', resetearMouse);
+    window.addEventListener('keydown', resetearMouse);
+    window.addEventListener('click', resetearMouse);
+
     // Inicialización
     actualizarReloj();
     setInterval(actualizarReloj, 1000);
     renderCabezasTable();
     enfocarTablero();
+    resetearMouse();
 
-    // Consulta automática inicial y luego cada 45 segundos
-    sincronizarResultados();
-    setInterval(sincronizarResultados, 45000);
+    // Consulta automática inicial y luego cada 1 minuto
+    gestorHorariosAgencia();
+    setInterval(gestorHorariosAgencia, 60000);
 
     document.addEventListener('DOMContentLoaded', enfocarTablero);
     window.addEventListener('load', () => {

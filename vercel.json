@@ -1,0 +1,17 @@
+{
+  "headers": [
+    {
+      "source": "/proxy-nacional/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/proxy-nacional/:match*",
+      "destination": "https://quinielanacional1.com.ar/:match*"
+    }
+  ]
+}
