@@ -280,36 +280,37 @@
 
   <script>
     const VERCEL_BASE_URL = 'https://cabezasdeldia-automatizado-agencia-beige.vercel.app';
-    const API_NOTITIMBA_URL = window.location.protocol.startsWith('http')
-      ? '/api/notitimba'
-      : `${VERCEL_BASE_URL}/api/notitimba`;
+    const PROXY_NACIONAL = window.location.protocol.startsWith('http')
+      ? '/proxy-nacional'
+      : `${VERCEL_BASE_URL}/proxy-nacional`;
+    const PROXY_JUGANDO = window.location.protocol.startsWith('http')
+      ? '/proxy-jugando'
+      : `${VERCEL_BASE_URL}/proxy-jugando`;
 
     const SORTEOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
 
-    const MAPA_LOTERIAS_NOTITIMBA = {
-      'LA PROVINCIA': 'PROVINCIA',
-      'PROVINCIA': 'PROVINCIA',
+    const MAPA_LOTERIA_TEXTO = {
       'BUENOS AIRES': 'PROVINCIA',
-      'LA CIUDAD': 'CIUDAD',
+      'PROVINCIA': 'PROVINCIA',
+      'LA PROVINCIA': 'PROVINCIA',
       'CIUDAD': 'CIUDAD',
+      'LA CIUDAD': 'CIUDAD',
       'NACIONAL': 'CIUDAD',
       'SANTA FE': 'SANTA FE',
       'CORDOBA': 'CORDOBA',
       'ENTRE RIOS': 'ENTRE RIOS',
       'MONTEVIDEO': 'MONTEVIDEO',
-      'URUGUAY': 'MONTEVIDEO',
-      'URUGUAYA': 'MONTEVIDEO',
-      'QUINIELA URUGUAYA': 'MONTEVIDEO'
+      'ORO URUGUAY': 'MONTEVIDEO',
+      'URUGUAY': 'MONTEVIDEO'
     };
 
-    const MAPA_COLUMNAS_NOTITIMBA = {
+    const MAPA_TURNO_TEXTO = {
       'PREVIA': 'LA PREVIA',
       'LA PREVIA': 'LA PREVIA',
-      'PRIMERO': 'PRIMERA',
-      'EL PRIMERO': 'PRIMERA',
       'PRIMERA': 'PRIMERA',
+      'PRIMERO': 'PRIMERA',
       'MATUTINA': 'MATUTINA',
       'MATUTINO': 'MATUTINA',
       'VESPERTINA': 'VESPERTINA',
@@ -318,10 +319,9 @@
       'NOCTURNO': 'NOCTURNA'
     };
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_notitimba_v3';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_notitimba_v3';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_notitimba_v3';
-    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_notitimba_v3';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_v5';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_v5';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_v5';
 
     const VENTANAS_SORTEO = {
       'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 15 },
@@ -334,7 +334,6 @@
     let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
     let manuales = JSON.parse(localStorage.getItem(MANUAL_KEY)) || {};
     let ultimoBorrado = JSON.parse(localStorage.getItem(BORRADO_KEY)) || {};
-    let valoresBorrados = JSON.parse(localStorage.getItem(BORRADOS_VALORES_KEY)) || {};
     let estadoSabado15 = false;
 
     let editando = false;
@@ -348,6 +347,21 @@
         .replace(/\s+/g, ' ')
         .trim()
         .toUpperCase();
+    }
+
+    function obtenerFechaCortaHoy(ahora) {
+      const dd = String(ahora.getDate()).padStart(2, '0');
+      const mm = String(ahora.getMonth() + 1).padStart(2, '0');
+      const yy = String(ahora.getFullYear()).slice(-2);
+      return `${dd}/${mm}/${yy}`;
+    }
+
+    function formatearNumeroLoteria(loteria, rawNum) {
+      let numero = rawNum;
+      if (loteria !== 'MONTEVIDEO' && numero.length === 3) {
+        numero = '0' + numero;
+      }
+      return numero;
     }
 
     function enfocarTablero() {
@@ -391,21 +405,11 @@
         if (!ventana) return;
 
         if (minutosActuales >= ventana.borrarMin && ultimoBorrado[sorteo] !== hoy) {
-          const snapshotViejo = {};
           LOTERIAS.forEach((loteria) => {
             const key = `${sorteo}_${loteria}`;
-            if (datos[key]) {
-              snapshotViejo[key] = datos[key];
-            }
             delete datos[key];
             delete manuales[key];
           });
-
-          if (Object.keys(snapshotViejo).length > 0) {
-            valoresBorrados[sorteo] = { fecha: hoy, valores: snapshotViejo };
-            localStorage.setItem(BORRADOS_VALORES_KEY, JSON.stringify(valoresBorrados));
-          }
-
           ultimoBorrado[sorteo] = hoy;
           huboCambios = true;
         }
@@ -444,199 +448,206 @@
       dot.classList.add(online ? 'online' : 'offline');
     }
 
-    function coincideFechaHoyEnNotiTimba(textoPagina, ahora) {
-      const meses = [
-        'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
-        'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
-      ];
-      const dia = ahora.getDate();
-      const mes = meses[ahora.getMonth()];
-      const patronHoy = new RegExp(`\\b${dia}\\s+DE\\s+${mes}\\b`);
+    async function leerQuinielaNacional(sorteoBusqueda, ahora) {
+      const fechaHoyCorta = obtenerFechaCortaHoy(ahora);
+      const nombreLimpio = sorteoBusqueda.replace('LA ', '');
+      const urlPathCapital = nombreLimpio.charAt(0).toUpperCase() + nombreLimpio.slice(1).toLowerCase();
+      const urlPathLower = nombreLimpio.toLowerCase();
 
-      if (patronHoy.test(textoPagina)) return true;
-
-      const matchOtraFecha = textoPagina.match(/RESULTADOS DEL DIA[^0-9]{0,20}(\d{1,2})\s+DE\s+([A-Z]+)/);
-      if (matchOtraFecha) {
-        return parseInt(matchOtraFecha[1], 10) === dia && matchOtraFecha[2] === mes;
-      }
-
-      return true;
-    }
-
-    function formatearNumeroLoteria(loteria, rawNum) {
-      let numero = rawNum;
-      if (loteria !== 'MONTEVIDEO' && numero.length === 3) {
-        numero = '0' + numero;
-      }
-      return numero;
-    }
-
-    async function obtenerHtmlNotiTimba() {
-      const fuentes = [
-        `${API_NOTITIMBA_URL}?t=${Date.now()}`,
-        `https://api.allorigins.win/raw?url=${encodeURIComponent('https://www.notitimba.com/lots/')}&t=${Date.now()}`,
-        `https://corsproxy.io/?${encodeURIComponent('https://www.notitimba.com/lots/')}`
+      const rutas = [
+        `${PROXY_NACIONAL}/${urlPathCapital}?t=${Date.now()}`,
+        `${PROXY_NACIONAL}/${urlPathLower}?t=${Date.now()}`,
+        `${PROXY_NACIONAL}/?t=${Date.now()}`
       ];
 
-      for (const fuente of fuentes) {
+      let html = null;
+      for (const ruta of rutas) {
         try {
-          const respuesta = await fetch(fuente, { cache: 'no-store' });
-          if (!respuesta.ok) continue;
-
-          const buffer = await respuesta.arrayBuffer();
-          let html = new TextDecoder('utf-8').decode(buffer);
-          if (html.includes('\uFFFD')) {
-            html = new TextDecoder('iso-8859-1').decode(buffer);
+          const resp = await fetch(ruta, { cache: 'no-store' });
+          if (resp.ok) {
+            html = await resp.text();
+            break;
           }
-
-          if (html && html.length > 500 && !html.includes('ERROR EN NUESTRA BASE DE DATOS')) {
-            return html;
-          }
-        } catch (e) {
-          // Intenta la siguiente fuente
-        }
+        } catch (e) {}
       }
-      return null;
-    }
 
-    async function sincronizarNotiTimba() {
-      const ahora = new Date();
-      verificarBorradoAutomatico(ahora);
-
-      const html = await obtenerHtmlNotiTimba();
-      if (!html) {
-        setEstadoConexion(false);
-        return;
-      }
+      if (!html) return { ok: false, extraidos: {} };
 
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const textoCompleto = normalizarTexto(doc.body ? doc.body.textContent : '');
-
-      setEstadoConexion(true);
-
-      if (!coincideFechaHoyEnNotiTimba(textoCompleto, ahora)) {
-        return;
-      }
-
+      const textoPagina = normalizarTexto(doc.body ? doc.body.textContent : '');
       const extraidos = {};
-      const tablas = doc.querySelectorAll('table');
 
-      // 1) Tabla resumen principal (PREVIA, PRIMERO, MATUTINA, VESPERTINA, NOCTURNA)
-      tablas.forEach((tabla) => {
-        const filas = tabla.querySelectorAll('tr');
-        let mapaColumnas = null;
+      // Método A: Lee la frase descriptiva exacta de cada lotería con fecha verificada
+      // Ej: "5493: EL CINCO MIL ... ES EL PRIMER PREMIO DE LA QUINIELA SANTA FE, TURNO PRIMERA DEL DIA VIERNES 11/12/26"
+      const regexFrase = /\b(\d{3,4})\s*:\s*[^.]{5,140}?\bPRIMER PREMIO DE LA QUINIELA\s+(CIUDAD|NACIONAL|BUENOS AIRES|PROVINCIA|CORDOBA|SANTA FE|ENTRE RIOS)\s*,?\s*TURNO\s+(PREVIA|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\s+DEL DIA\s+[A-Z]+\s+(\d{2}\/\d{2}\/\d{2})/g;
+      let matchFrase;
+      while ((matchFrase = regexFrase.exec(textoPagina)) !== null) {
+        const rawNum = matchFrase[1];
+        const loteria = MAPA_LOTERIA_TEXTO[matchFrase[2]];
+        const sorteo = MAPA_TURNO_TEXTO[matchFrase[3]];
+        const fechaDoc = matchFrase[4];
 
-        filas.forEach((fila) => {
-          const celdas = Array.from(fila.querySelectorAll('th, td'));
-          if (celdas.length < 2) return;
-
-          const posiblesCols = {};
-          let colsDetectadas = 0;
-
-          celdas.forEach((celda, idx) => {
-            const txt = normalizarTexto(celda.textContent);
-            if (MAPA_COLUMNAS_NOTITIMBA[txt]) {
-              posiblesCols[idx] = MAPA_COLUMNAS_NOTITIMBA[txt];
-              colsDetectadas++;
-            }
-          });
-
-          if (colsDetectadas >= 2) {
-            mapaColumnas = posiblesCols;
-            return;
-          }
-
-          if (!mapaColumnas) return;
-
-          const nombreFila = normalizarTexto(celdas[0].textContent);
-          const loteria = MAPA_LOTERIAS_NOTITIMBA[nombreFila];
-          if (!loteria) return;
-
-          Object.entries(mapaColumnas).forEach(([idxStr, sorteoOriginal]) => {
-            const celdaValor = celdas[parseInt(idxStr, 10)];
-            if (!celdaValor) return;
-
-            let sorteo = sorteoOriginal;
-            if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
-              sorteo = 'MATUTINA';
-            }
-
-            if (estaDeshabilitado(loteria, sorteo)) return;
-            if (estaEnPausaPreSorteo(sorteo, ahora)) return;
-
-            const textoValor = normalizarTexto(celdaValor.textContent);
-            const matchNum = textoValor.match(/\b(\d{3,4})\b/);
-            if (!matchNum) return;
-
-            const numero = formatearNumeroLoteria(loteria, matchNum[1]);
-            if (numero !== '0000') {
-              extraidos[`${sorteo}_${loteria}`] = numero;
-            }
-          });
-        });
-      });
-
-      // 2) Carteles en vivo durante "SORTEANDO" (ej: "Santa Fe Primera - Salió el 5493 a la cabeza")
-      const regexCabezaVivo = /(PROVINCIA|CIUDAD|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO|URUGUAY)\s+(LA PREVIA|PREVIA|EL PRIMERO|PRIMERO|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\s*[-–]?\s*SALIO EL\s+(\d{3,4})\s+A LA CABEZA/g;
-      let matchVivo;
-      while ((matchVivo = regexCabezaVivo.exec(textoCompleto)) !== null) {
-        const loteria = MAPA_LOTERIAS_NOTITIMBA[matchVivo[1]];
-        let sorteo = MAPA_COLUMNAS_NOTITIMBA[matchVivo[2]];
-        if (!loteria || !sorteo) continue;
-
-        if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
-          sorteo = 'MATUTINA';
-        }
+        if (!loteria || !sorteo || fechaDoc !== fechaHoyCorta) continue;
         if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) continue;
 
-        const numero = formatearNumeroLoteria(loteria, matchVivo[3]);
+        const numero = formatearNumeroLoteria(loteria, rawNum);
         if (numero !== '0000') {
           extraidos[`${sorteo}_${loteria}`] = numero;
         }
       }
 
-      // 3) Tablas provisorias en vivo de Provincia y Ciudad
-      const matchSorteoVivo = textoCompleto.match(/DEL SORTEO\s+"([^"]+)"/);
-      if (matchSorteoVivo) {
-        const sorteoVivo = MAPA_COLUMNAS_NOTITIMBA[normalizarTexto(matchSorteoVivo[1])];
-        if (sorteoVivo && !estaEnPausaPreSorteo(sorteoVivo, ahora)) {
-          tablas.forEach((tabla) => {
-            const txtTabla = normalizarTexto(tabla.textContent);
-            let loteriaVivo = null;
-            if (txtTabla.includes('LOTERIA DE LA PROVINCIA')) loteriaVivo = 'PROVINCIA';
-            else if (txtTabla.includes('LOTERIA DE LA CIUDAD')) loteriaVivo = 'CIUDAD';
-            if (!loteriaVivo) return;
+      // Método B: Lee cada tabla individual verificando que su encabezado nombre UNA sola jurisdicción y la fecha sea hoy
+      if (textoPagina.includes(fechaHoyCorta)) {
+        const tablas = doc.querySelectorAll('table');
+        tablas.forEach((tabla) => {
+          const primeraFila = tabla.querySelector('caption, thead, tr');
+          const textoHeader = normalizarTexto(primeraFila ? primeraFila.textContent : '');
+          if (!textoHeader || textoHeader.length > 80) return;
 
-            const matchPrimero = txtTabla.match(/\b1\s+(\d{4})\b/);
-            if (matchPrimero && matchPrimero[1] !== '0000') {
-              extraidos[`${sorteoVivo}_${loteriaVivo}`] = matchPrimero[1];
+          const loteriasEnHeader = Object.entries(MAPA_LOTERIA_TEXTO)
+            .filter(([alias]) => textoHeader.includes(alias))
+            .map(([, norm]) => norm);
+          const unicasLoterias = [...new Set(loteriasEnHeader)];
+          if (unicasLoterias.length !== 1) return;
+
+          const loteria = unicasLoterias[0];
+          const turnoMatch = Object.entries(MAPA_TURNO_TEXTO).find(([alias]) => textoHeader.includes(alias));
+          const sorteo = turnoMatch ? turnoMatch[1] : sorteoBusqueda;
+
+          if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) return;
+
+          const textoTabla = normalizarTexto(tabla.textContent);
+          const regexPremios = /\b(0?[1-9]|1[0-9]|20)\s+(\d{3,4})\b/g;
+          let m;
+          const nums = [];
+          let cabeza = null;
+
+          while ((m = regexPremios.exec(textoTabla)) !== null) {
+            const pos = parseInt(m[1], 10) - 1;
+            const num = formatearNumeroLoteria(loteria, m[2]);
+            if (num !== '2026' && num !== '2027' && pos >= 0 && pos < 20) {
+              nums.push(num);
+              if (pos === 0) cabeza = num;
             }
-          });
-        }
+          }
+
+          if (nums.length >= 10 && new Set(nums).size >= 5 && cabeza && cabeza !== '0000') {
+            extraidos[`${sorteo}_${loteria}`] = cabeza;
+          }
+        });
       }
 
-      const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
-      let huboCambios = false;
+      return { ok: true, extraidos };
+    }
 
-      SORTEOS.forEach((sorteo) => {
-        if (estaEnPausaPreSorteo(sorteo, ahora)) return;
+    async function leerJugandoOnline(ahora) {
+      try {
+        const resp = await fetch(`${PROXY_JUGANDO}/?t=${Date.now()}`, { cache: 'no-store' });
+        if (!resp.ok) return { ok: false, extraidos: {} };
 
-        const clavesSorteo = Object.keys(extraidos).filter((k) => k.startsWith(`${sorteo}_`));
-        if (clavesSorteo.length === 0) return;
-
-        const borradoHoy = valoresBorrados[sorteo];
-        if (
-          borradoHoy &&
-          borradoHoy.fecha === hoy &&
-          clavesSorteo.every((k) => borradoHoy.valores[k] === extraidos[k])
-        ) {
-          return;
+        const buffer = await resp.arrayBuffer();
+        let html = new TextDecoder('utf-8').decode(buffer);
+        if (html.includes('\uFFFD')) {
+          html = new TextDecoder('iso-8859-1').decode(buffer);
         }
 
-        clavesSorteo.forEach((key) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const textoPagina = normalizarTexto(doc.body ? doc.body.textContent : '');
+
+        const meses = [
+          'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
+          'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
+        ];
+        const diaHoy = ahora.getDate();
+        const mesHoy = meses[ahora.getMonth()];
+        const patronFechaHoy = new RegExp(`\\b${diaHoy}\\s+DE\\s+${mesHoy}\\b`);
+
+        // Solo toma la tabla resumen de JugandoOnline si corresponde al día de hoy
+        if (!patronFechaHoy.test(textoPagina)) {
+          return { ok: true, extraidos: {} };
+        }
+
+        const extraidos = {};
+        const tablas = doc.querySelectorAll('table');
+
+        tablas.forEach((tabla) => {
+          const filas = tabla.querySelectorAll('tr');
+          let mapaCols = null;
+
+          filas.forEach((fila) => {
+            const celdas = Array.from(fila.querySelectorAll('th, td'));
+            if (celdas.length < 3) return;
+
+            const colsTemp = {};
+            let detectadas = 0;
+            celdas.forEach((celda, idx) => {
+              const txt = normalizarTexto(celda.textContent);
+              if (MAPA_TURNO_TEXTO[txt]) {
+                colsTemp[idx] = MAPA_TURNO_TEXTO[txt];
+                detectadas++;
+              }
+            });
+
+            if (detectadas >= 3) {
+              mapaCols = colsTemp;
+              return;
+            }
+
+            if (!mapaCols) return;
+
+            const nombreJur = normalizarTexto(celdas[0].textContent);
+            const loteria = MAPA_LOTERIA_TEXTO[nombreJur];
+            if (!loteria) return;
+
+            Object.entries(mapaCols).forEach(([idxStr, sorteo]) => {
+              const celdaVal = celdas[parseInt(idxStr, 10)];
+              if (!celdaVal) return;
+              if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) return;
+
+              const matchNum = normalizarTexto(celdaVal.textContent).match(/\b(\d{3,4})\b/);
+              if (!matchNum) return;
+
+              const numero = formatearNumeroLoteria(loteria, matchNum[1]);
+              if (numero !== '0000') {
+                extraidos[`${sorteo}_${loteria}`] = numero;
+              }
+            });
+          });
+        });
+
+        return { ok: true, extraidos };
+      } catch (e) {
+        return { ok: false, extraidos: {} };
+      }
+    }
+
+    async function sincronizarResultados() {
+      const ahora = new Date();
+      verificarBorradoAutomatico(ahora);
+
+      const minActual = ahora.getHours() * 60 + ahora.getMinutes();
+      if (minActual < 7 * 60 + 30) return;
+
+      const tareas = [leerJugandoOnline(ahora)];
+      SORTEOS.forEach((sorteo) => {
+        if (!estaEnPausaPreSorteo(sorteo, ahora)) {
+          tareas.push(leerQuinielaNacional(sorteo, ahora));
+        }
+      });
+
+      const resultados = await Promise.all(tareas);
+      const algunaOk = resultados.some((r) => r.ok);
+      setEstadoConexion(algunaOk);
+
+      let huboCambios = false;
+      resultados.forEach((res) => {
+        Object.entries(res.extraidos).forEach(([key, valor]) => {
+          const [sorteo] = key.split('_');
+          if (estaEnPausaPreSorteo(sorteo, ahora)) return;
           if (manuales[key]) return;
-          if (datos[key] !== extraidos[key]) {
-            datos[key] = extraidos[key];
+
+          if (datos[key] !== valor) {
+            datos[key] = valor;
             huboCambios = true;
           }
         });
@@ -862,8 +873,8 @@
     enfocarTablero();
     resetearMouse();
 
-    sincronizarNotiTimba();
-    setInterval(sincronizarNotiTimba, 30000);
+    sincronizarResultados();
+    setInterval(sincronizarResultados, 30000);
 
     document.addEventListener('DOMContentLoaded', enfocarTablero);
     window.addEventListener('load', () => {
