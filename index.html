@@ -45,8 +45,8 @@
       align-items: center;
       padding: 4px 12px 8px 12px;
       color: #ffffff;
-      height: 11vh;
-      min-height: 55px;
+      height: 11.5vh;
+      min-height: 58px;
     }
 
     .datetime {
@@ -69,8 +69,8 @@
     }
 
     .sync-dot {
-      width: 1.4vh;
-      height: 1.4vh;
+      width: 1.5vh;
+      height: 1.5vh;
       border-radius: 50%;
       background-color: #ffc107;
       box-shadow: 0 0 6px rgba(0, 0, 0, 0.4);
@@ -124,7 +124,7 @@
     /* Tabla */
     table {
       width: 100%;
-      height: 87vh;
+      height: 86.5vh;
       border-collapse: collapse;
       table-layout: fixed;
       background-color: #ffffff;
@@ -138,7 +138,7 @@
 
     /* Fila de encabezados */
     thead th {
-      height: 14.5vh;
+      height: 15vh;
       padding: 4px;
       color: #ffffff;
       font-weight: 900;
@@ -147,7 +147,7 @@
     thead th:first-child {
       background-color: #000b9e;
       font-size: 3.0vh;
-      width: 18.5%;
+      width: 17.5%;
       white-space: nowrap;
     }
 
@@ -165,8 +165,8 @@
     }
 
     .col-logo {
-      width: 6vh;
-      height: 6vh;
+      width: 5.6vh;
+      height: 5.6vh;
       border-radius: 50%;
       object-fit: cover;
       background-color: #ffffff;
@@ -175,7 +175,7 @@
 
     /* Filas de sorteos */
     tbody tr {
-      height: calc(72.5vh / 5);
+      height: calc(71.5vh / 5);
     }
 
     .row-label {
@@ -189,7 +189,7 @@
     td.cell {
       padding: 0;
       background-color: #ffffff;
-      font-size: 6.8vh;
+      font-size: 7.6vh;
       font-weight: 900;
       color: #000000;
       cursor: pointer;
@@ -204,7 +204,7 @@
     td.cell-disabled {
       background-color: #d6dbe3;
       color: #555555;
-      font-size: 4vh;
+      font-size: 4.5vh;
       font-weight: 900;
     }
 
@@ -288,17 +288,18 @@
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v2';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v2';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v2';
-    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v2';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v3';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v3';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v3';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v3';
 
+    // Borra 10 minutos antes y comienza a buscar 1 minuto después de la hora oficial
     const VENTANAS_SORTEO = {
-      'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 15 },
-      'PRIMERA':    { borrarMin: 11 * 60 + 50, inicioMin: 12 * 60 + 0  },
-      'MATUTINA':   { borrarMin: 14 * 60 + 50, inicioMin: 15 * 60 + 0  },
-      'VESPERTINA': { borrarMin: 17 * 60 + 50, inicioMin: 18 * 60 + 0  },
-      'NOCTURNA':   { borrarMin: 20 * 60 + 50, inicioMin: 21 * 60 + 0  }
+      'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 16 }, // Borra 10:05 | Busca 10:16
+      'PRIMERA':    { borrarMin: 11 * 60 + 50, inicioMin: 12 * 60 + 1  }, // Borra 11:50 | Busca 12:01
+      'MATUTINA':   { borrarMin: 14 * 60 + 50, inicioMin: 15 * 60 + 1  }, // Borra 14:50 | Busca 15:01
+      'VESPERTINA': { borrarMin: 17 * 60 + 50, inicioMin: 18 * 60 + 1  }, // Borra 17:50 | Busca 18:01
+      'NOCTURNA':   { borrarMin: 20 * 60 + 50, inicioMin: 21 * 60 + 1  }  // Borra 20:50 | Busca 21:01
     };
 
     let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
@@ -335,23 +336,36 @@
       return sorteo === 'MATUTINA' && montevideoMatutinaDeshabilitada(new Date());
     }
 
-    function turnoYaComenzo(sorteo, ahora = new Date()) {
+    function formatearFechaClave(fecha) {
+      return `${fecha.getFullYear()}-${fecha.getMonth() + 1}-${fecha.getDate()}`;
+    }
+
+    // Calcula el ciclo vigente de cada turno (contempla apagados de TV fuera de 07:30-14:30 y 16:00-20:45)
+    function obtenerCicloSorteo(sorteo, ahora = new Date()) {
       const ventana = VENTANAS_SORTEO[sorteo];
-      if (!ventana) return false;
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
-      return minActual >= ventana.inicioMin;
+
+      if (!ventana || minActual >= ventana.borrarMin) {
+        return {
+          cicloId: formatearFechaClave(ahora),
+          habilitadoBuscar: !ventana || minActual >= ventana.inicioMin
+        };
+      }
+
+      const ayer = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 1);
+      return {
+        cicloId: formatearFechaClave(ayer),
+        habilitadoBuscar: true
+      };
     }
 
     function verificarBorradoAutomatico(ahora) {
-      const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
-      const minutosActuales = ahora.getHours() * 60 + ahora.getMinutes();
       let huboCambios = false;
 
       SORTEOS.forEach((sorteo) => {
-        const ventana = VENTANAS_SORTEO[sorteo];
-        if (!ventana) return;
+        const { cicloId } = obtenerCicloSorteo(sorteo, ahora);
 
-        if (minutosActuales >= ventana.borrarMin && ultimoBorrado[sorteo] !== hoy) {
+        if (ultimoBorrado[sorteo] !== cicloId) {
           const snapshotViejo = {};
           LOTERIAS.forEach((loteria) => {
             const key = `${sorteo}_${loteria}`;
@@ -363,11 +377,11 @@
           });
 
           if (Object.keys(snapshotViejo).length > 0) {
-            valoresBorrados[sorteo] = { fecha: hoy, valores: snapshotViejo };
+            valoresBorrados[sorteo] = { fecha: cicloId, valores: snapshotViejo };
             localStorage.setItem(BORRADOS_VALORES_KEY, JSON.stringify(valoresBorrados));
           }
 
-          ultimoBorrado[sorteo] = hoy;
+          ultimoBorrado[sorteo] = cicloId;
           huboCambios = true;
         }
       });
@@ -410,7 +424,7 @@
       verificarBorradoAutomatico(ahora);
 
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
-      if (minActual < 7 * 60 + 30) return;
+      if (minActual < 7 * 60 + 25 || minActual > 21 * 60 + 30) return;
 
       try {
         const resp = await fetch(`${API_RESULTADOS_URL}?t=${Date.now()}`, { cache: 'no-store' });
@@ -428,21 +442,20 @@
         setEstadoConexion(true);
 
         const extraidos = payload.resultados;
-        const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
         let huboCambios = false;
 
         SORTEOS.forEach((sorteo) => {
-          // Solo carga números automáticos cuando ya llegó la hora oficial de ese sorteo
-          if (!turnoYaComenzo(sorteo, ahora)) return;
+          const { cicloId, habilitadoBuscar } = obtenerCicloSorteo(sorteo, ahora);
+          if (!habilitadoBuscar) return;
 
           const clavesSorteo = Object.keys(extraidos).filter((k) => k.startsWith(`${sorteo}_`));
           if (clavesSorteo.length === 0) return;
 
-          const borradoHoy = valoresBorrados[sorteo];
+          const borradoCiclo = valoresBorrados[sorteo];
           if (
-            borradoHoy &&
-            borradoHoy.fecha === hoy &&
-            clavesSorteo.every((k) => borradoHoy.valores[k] === extraidos[k])
+            borradoCiclo &&
+            borradoCiclo.fecha === cicloId &&
+            clavesSorteo.every((k) => borradoCiclo.valores[k] === extraidos[k])
           ) {
             return;
           }
@@ -692,7 +705,18 @@
       setTimeout(enfocarTablero, 500);
       setTimeout(enfocarTablero, 1200);
     });
-    window.addEventListener('focus', enfocarTablero);
+    window.addEventListener('focus', () => {
+      enfocarTablero();
+      actualizarReloj();
+      sincronizarResultados();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        enfocarTablero();
+        actualizarReloj();
+        sincronizarResultados();
+      }
+    });
   </script>
 </body>
 </html>
