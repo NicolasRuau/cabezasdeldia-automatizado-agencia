@@ -1,12 +1,14 @@
 const MAPA_LOTERIAS = {
-  'CIUDAD':       'CIUDAD',
-  'NACIONAL':     'CIUDAD',
-  'PROVINCIA':    'PROVINCIA',
-  'BUENOS AIRES': 'PROVINCIA',
-  'SANTA FE':     'SANTA FE',
-  'CORDOBA':      'CORDOBA',
-  'ENTRE RIOS':   'ENTRE RIOS',
-  'MONTEVIDEO':   'MONTEVIDEO'
+  'CIUDAD':        'CIUDAD',
+  'NACIONAL':      'CIUDAD',
+  'PROVINCIA':     'PROVINCIA',
+  'PROV BS AS':    'PROVINCIA',
+  'PROV. BS. AS.': 'PROVINCIA',
+  'BUENOS AIRES':  'PROVINCIA',
+  'SANTA FE':      'SANTA FE',
+  'CORDOBA':       'CORDOBA',
+  'ENTRE RIOS':    'ENTRE RIOS',
+  'MONTEVIDEO':    'MONTEVIDEO'
 };
 
 const MAPA_TURNOS = {
@@ -60,13 +62,12 @@ async function fetchHtml(url) {
   return html;
 }
 
-async function leerJugandoOnline() {
+async function leerJugandoOnlineHome() {
   const html = await fetchHtml('https://www.jugandoonline.com.ar/');
   if (!html) return {};
 
   let texto = limpiarHtmlATexto(html);
 
-  // Toma únicamente el bloque de resultados de hoy (excluye el bloque de ayer si existe)
   const idxHoy = texto.indexOf('RESULTADOS DE LAS QUINIELAS');
   if (idxHoy !== -1) {
     texto = texto.slice(idxHoy);
@@ -93,6 +94,29 @@ async function leerJugandoOnline() {
         }
       }
     });
+  }
+
+  return resultados;
+}
+
+async function leerPaginaTurnoJugando(turnoClave, pathAspx) {
+  const html = await fetchHtml(`https://www.jugandoonline.com.ar/${pathAspx}`);
+  if (!html) return {};
+
+  const texto = limpiarHtmlATexto(html);
+  const resultados = {};
+  const regexBloque = /\b(CIUDAD|NACIONAL|PROV\.?\s*BS\.?\s*AS\.?|PROVINCIA|BUENOS AIRES|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO)\s+(?:LA\s+)?(?:PREVIA|PRIMERA|MATUTIN[OA]|VESPERTIN[OA]|NOCTURN[OA])\s+\d{1,2}:\d{2}\s*HS\.?\s+1\.?\s+(\d{3,4})\b/g;
+
+  let match;
+  while ((match = regexBloque.exec(texto)) !== null) {
+    const rawLoteria = match[1].replace(/\./g, '').replace(/\s+/g, ' ').trim();
+    const loteria = MAPA_LOTERIAS[rawLoteria];
+    if (!loteria) continue;
+
+    const num = formatearNumero(loteria, match[2]);
+    if (num !== '0000') {
+      resultados[`${turnoClave}_${loteria}`] = num;
+    }
   }
 
   return resultados;
@@ -131,12 +155,13 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const [deJugando, deNacional] = await Promise.all([
-      leerJugandoOnline().catch(() => ({})),
+    const [deHome, dePrevia, deNacional] = await Promise.all([
+      leerJugandoOnlineHome().catch(() => ({})),
+      leerPaginaTurnoJugando('LA PREVIA', 'Quiniela-Previa.aspx').catch(() => ({})),
       leerQuinielaNacionalPortada().catch(() => ({}))
     ]);
 
-    const resultados = { ...deNacional, ...deJugando };
+    const resultados = { ...deNacional, ...dePrevia, ...deHome };
     return res.status(200).json({ ok: true, resultados });
   } catch (err) {
     return res.status(500).json({ ok: false, resultados: {} });

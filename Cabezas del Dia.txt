@@ -288,10 +288,10 @@
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v1';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v1';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v1';
-    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v1';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v2';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v2';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v2';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v2';
 
     const VENTANAS_SORTEO = {
       'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 15 },
@@ -335,11 +335,11 @@
       return sorteo === 'MATUTINA' && montevideoMatutinaDeshabilitada(new Date());
     }
 
-    function estaEnPausaPreSorteo(sorteo, ahora = new Date()) {
+    function turnoYaComenzo(sorteo, ahora = new Date()) {
       const ventana = VENTANAS_SORTEO[sorteo];
       if (!ventana) return false;
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
-      return minActual >= ventana.borrarMin && minActual < ventana.inicioMin;
+      return minActual >= ventana.inicioMin;
     }
 
     function verificarBorradoAutomatico(ahora) {
@@ -432,7 +432,8 @@
         let huboCambios = false;
 
         SORTEOS.forEach((sorteo) => {
-          if (estaEnPausaPreSorteo(sorteo, ahora)) return;
+          // Solo carga números automáticos cuando ya llegó la hora oficial de ese sorteo
+          if (!turnoYaComenzo(sorteo, ahora)) return;
 
           const clavesSorteo = Object.keys(extraidos).filter((k) => k.startsWith(`${sorteo}_`));
           if (clavesSorteo.length === 0) return;
