@@ -1,17 +1,11 @@
 {
   "headers": [
     {
-      "source": "/notitimba",
+      "source": "/api/(.*)",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" }
       ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/notitimba",
-      "destination": "https://notitimba.com/lots/"
     }
   ]
 }

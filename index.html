@@ -279,11 +279,10 @@
   </div>
 
   <script>
-    // URL de Vercel (se usa automáticamente cuando corre como APK en el Watch Onn)
     const VERCEL_BASE_URL = 'https://cabezasdeldia-automatizado-agencia-beige.vercel.app';
-    const NOTITIMBA_URL = window.location.protocol.startsWith('http')
-      ? '/notitimba'
-      : `${VERCEL_BASE_URL}/notitimba`;
+    const API_NOTITIMBA_URL = window.location.protocol.startsWith('http')
+      ? '/api/notitimba'
+      : `${VERCEL_BASE_URL}/api/notitimba`;
 
     const SORTEOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
@@ -319,18 +318,17 @@
       'NOCTURNO': 'NOCTURNA'
     };
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_notitimba_v2';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_notitimba_v2';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_notitimba_v2';
-    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_notitimba_v2';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_notitimba_v3';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_notitimba_v3';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_notitimba_v3';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_notitimba_v3';
 
-    // Horario de borrado y ventana de pausa antes de cada sorteo
     const VENTANAS_SORTEO = {
-      'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 15 }, // 10:05 a 10:14
-      'PRIMERA':    { borrarMin: 11 * 60 + 50, inicioMin: 12 * 60 + 0  }, // 11:50 a 11:59
-      'MATUTINA':   { borrarMin: 14 * 60 + 50, inicioMin: 15 * 60 + 0  }, // 14:50 a 14:59
-      'VESPERTINA': { borrarMin: 17 * 60 + 50, inicioMin: 18 * 60 + 0  }, // 17:50 a 17:59
-      'NOCTURNA':   { borrarMin: 20 * 60 + 50, inicioMin: 21 * 60 + 0  }  // 20:50 a 20:59
+      'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 15 },
+      'PRIMERA':    { borrarMin: 11 * 60 + 50, inicioMin: 12 * 60 + 0  },
+      'MATUTINA':   { borrarMin: 14 * 60 + 50, inicioMin: 15 * 60 + 0  },
+      'VESPERTINA': { borrarMin: 17 * 60 + 50, inicioMin: 18 * 60 + 0  },
+      'NOCTURNA':   { borrarMin: 20 * 60 + 50, inicioMin: 21 * 60 + 0  }
     };
 
     let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
@@ -339,7 +337,6 @@
     let valoresBorrados = JSON.parse(localStorage.getItem(BORRADOS_VALORES_KEY)) || {};
     let estadoSabado15 = false;
 
-    // Estado del modo edición manual de respaldo
     let editando = false;
     let filaActiva = 0;
     let colActiva = 0;
@@ -366,7 +363,7 @@
     }
 
     function montevideoMatutinaDeshabilitada(ahora) {
-      const dia = ahora.getDay(); // 6 = Sábado, 0 = Domingo, 1 = Lunes
+      const dia = ahora.getDay();
       const hora = ahora.getHours();
       return (dia === 6 && hora >= 15) || dia === 0 || (dia === 1 && hora < 15);
     }
@@ -474,165 +471,180 @@
       return numero;
     }
 
+    async function obtenerHtmlNotiTimba() {
+      const fuentes = [
+        `${API_NOTITIMBA_URL}?t=${Date.now()}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent('https://www.notitimba.com/lots/')}&t=${Date.now()}`,
+        `https://corsproxy.io/?${encodeURIComponent('https://www.notitimba.com/lots/')}`
+      ];
+
+      for (const fuente of fuentes) {
+        try {
+          const respuesta = await fetch(fuente, { cache: 'no-store' });
+          if (!respuesta.ok) continue;
+
+          const buffer = await respuesta.arrayBuffer();
+          let html = new TextDecoder('utf-8').decode(buffer);
+          if (html.includes('\uFFFD')) {
+            html = new TextDecoder('iso-8859-1').decode(buffer);
+          }
+
+          if (html && html.length > 500 && !html.includes('ERROR EN NUESTRA BASE DE DATOS')) {
+            return html;
+          }
+        } catch (e) {
+          // Intenta la siguiente fuente
+        }
+      }
+      return null;
+    }
+
     async function sincronizarNotiTimba() {
       const ahora = new Date();
       verificarBorradoAutomatico(ahora);
 
-      try {
-        const respuesta = await fetch(`${NOTITIMBA_URL}?t=${Date.now()}`, {
-          cache: 'no-store'
-        });
+      const html = await obtenerHtmlNotiTimba();
+      if (!html) {
+        setEstadoConexion(false);
+        return;
+      }
 
-        if (!respuesta.ok) {
-          setEstadoConexion(false);
-          return;
-        }
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const textoCompleto = normalizarTexto(doc.body ? doc.body.textContent : '');
 
-        const buffer = await respuesta.arrayBuffer();
-        let html = new TextDecoder('utf-8').decode(buffer);
-        if (html.includes('\uFFFD')) {
-          html = new TextDecoder('iso-8859-1').decode(buffer);
-        }
+      setEstadoConexion(true);
 
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const textoCompleto = normalizarTexto(doc.body ? doc.body.textContent : '');
+      if (!coincideFechaHoyEnNotiTimba(textoCompleto, ahora)) {
+        return;
+      }
 
-        setEstadoConexion(true);
+      const extraidos = {};
+      const tablas = doc.querySelectorAll('table');
 
-        if (!coincideFechaHoyEnNotiTimba(textoCompleto, ahora)) {
-          return;
-        }
+      // 1) Tabla resumen principal (PREVIA, PRIMERO, MATUTINA, VESPERTINA, NOCTURNA)
+      tablas.forEach((tabla) => {
+        const filas = tabla.querySelectorAll('tr');
+        let mapaColumnas = null;
 
-        const extraidos = {};
-        const tablas = doc.querySelectorAll('table');
+        filas.forEach((fila) => {
+          const celdas = Array.from(fila.querySelectorAll('th, td'));
+          if (celdas.length < 2) return;
 
-        // 1) Lee la tabla resumen principal de NotiTimba
-        tablas.forEach((tabla) => {
-          const filas = tabla.querySelectorAll('tr');
-          let mapaColumnas = null;
+          const posiblesCols = {};
+          let colsDetectadas = 0;
 
-          filas.forEach((fila) => {
-            const celdas = Array.from(fila.querySelectorAll('th, td'));
-            if (celdas.length < 2) return;
-
-            const posiblesCols = {};
-            let colsDetectadas = 0;
-
-            celdas.forEach((celda, idx) => {
-              const txt = normalizarTexto(celda.textContent);
-              if (MAPA_COLUMNAS_NOTITIMBA[txt]) {
-                posiblesCols[idx] = MAPA_COLUMNAS_NOTITIMBA[txt];
-                colsDetectadas++;
-              }
-            });
-
-            if (colsDetectadas >= 2) {
-              mapaColumnas = posiblesCols;
-              return;
+          celdas.forEach((celda, idx) => {
+            const txt = normalizarTexto(celda.textContent);
+            if (MAPA_COLUMNAS_NOTITIMBA[txt]) {
+              posiblesCols[idx] = MAPA_COLUMNAS_NOTITIMBA[txt];
+              colsDetectadas++;
             }
-
-            if (!mapaColumnas) return;
-
-            const nombreFila = normalizarTexto(celdas[0].textContent);
-            const loteria = MAPA_LOTERIAS_NOTITIMBA[nombreFila];
-            if (!loteria) return;
-
-            Object.entries(mapaColumnas).forEach(([idxStr, sorteoOriginal]) => {
-              const celdaValor = celdas[parseInt(idxStr, 10)];
-              if (!celdaValor) return;
-
-              let sorteo = sorteoOriginal;
-              if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
-                sorteo = 'MATUTINA';
-              }
-
-              if (estaDeshabilitado(loteria, sorteo)) return;
-              if (estaEnPausaPreSorteo(sorteo, ahora)) return;
-
-              const textoValor = normalizarTexto(celdaValor.textContent);
-              const matchNum = textoValor.match(/\b(\d{3,4})\b/);
-              if (!matchNum) return;
-
-              const numero = formatearNumeroLoteria(loteria, matchNum[1]);
-              if (numero !== '0000') {
-                extraidos[`${sorteo}_${loteria}`] = numero;
-              }
-            });
           });
-        });
 
-        // 2) Lee los anuncios en vivo durante "SORTEANDO" (ej: "Santa Fe Primera - Salió el 5493 a la cabeza")
-        const regexCabezaVivo = /(PROVINCIA|CIUDAD|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO|URUGUAY)\s+(LA PREVIA|PREVIA|EL PRIMERO|PRIMERO|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\s*[-–]?\s*SALIO EL\s+(\d{3,4})\s+A LA CABEZA/g;
-        let matchVivo;
-        while ((matchVivo = regexCabezaVivo.exec(textoCompleto)) !== null) {
-          const loteria = MAPA_LOTERIAS_NOTITIMBA[matchVivo[1]];
-          let sorteo = MAPA_COLUMNAS_NOTITIMBA[matchVivo[2]];
-          if (!loteria || !sorteo) continue;
-
-          if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
-            sorteo = 'MATUTINA';
-          }
-          if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) continue;
-
-          const numero = formatearNumeroLoteria(loteria, matchVivo[3]);
-          if (numero !== '0000') {
-            extraidos[`${sorteo}_${loteria}`] = numero;
-          }
-        }
-
-        // 3) Lee tablas individuales en vivo de Provincia y Ciudad ("RESULTADOS PROVISORIOS del sorteo ...")
-        const matchSorteoVivo = textoCompleto.match(/DEL SORTEO\s+"([^"]+)"/);
-        if (matchSorteoVivo) {
-          const sorteoVivo = MAPA_COLUMNAS_NOTITIMBA[normalizarTexto(matchSorteoVivo[1])];
-          if (sorteoVivo && !estaEnPausaPreSorteo(sorteoVivo, ahora)) {
-            tablas.forEach((tabla) => {
-              const txtTabla = normalizarTexto(tabla.textContent);
-              let loteriaVivo = null;
-              if (txtTabla.includes('LOTERIA DE LA PROVINCIA')) loteriaVivo = 'PROVINCIA';
-              else if (txtTabla.includes('LOTERIA DE LA CIUDAD')) loteriaVivo = 'CIUDAD';
-              if (!loteriaVivo) return;
-
-              const matchPrimero = txtTabla.match(/\b1\s+(\d{4})\b/);
-              if (matchPrimero && matchPrimero[1] !== '0000') {
-                extraidos[`${sorteoVivo}_${loteriaVivo}`] = matchPrimero[1];
-              }
-            });
-          }
-        }
-
-        const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
-        let huboCambios = false;
-
-        SORTEOS.forEach((sorteo) => {
-          if (estaEnPausaPreSorteo(sorteo, ahora)) return;
-
-          const clavesSorteo = Object.keys(extraidos).filter((k) => k.startsWith(`${sorteo}_`));
-          if (clavesSorteo.length === 0) return;
-
-          const borradoHoy = valoresBorrados[sorteo];
-          if (
-            borradoHoy &&
-            borradoHoy.fecha === hoy &&
-            clavesSorteo.every((k) => borradoHoy.valores[k] === extraidos[k])
-          ) {
+          if (colsDetectadas >= 2) {
+            mapaColumnas = posiblesCols;
             return;
           }
 
-          clavesSorteo.forEach((key) => {
-            if (manuales[key]) return;
-            if (datos[key] !== extraidos[key]) {
-              datos[key] = extraidos[key];
-              huboCambios = true;
+          if (!mapaColumnas) return;
+
+          const nombreFila = normalizarTexto(celdas[0].textContent);
+          const loteria = MAPA_LOTERIAS_NOTITIMBA[nombreFila];
+          if (!loteria) return;
+
+          Object.entries(mapaColumnas).forEach(([idxStr, sorteoOriginal]) => {
+            const celdaValor = celdas[parseInt(idxStr, 10)];
+            if (!celdaValor) return;
+
+            let sorteo = sorteoOriginal;
+            if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
+              sorteo = 'MATUTINA';
+            }
+
+            if (estaDeshabilitado(loteria, sorteo)) return;
+            if (estaEnPausaPreSorteo(sorteo, ahora)) return;
+
+            const textoValor = normalizarTexto(celdaValor.textContent);
+            const matchNum = textoValor.match(/\b(\d{3,4})\b/);
+            if (!matchNum) return;
+
+            const numero = formatearNumeroLoteria(loteria, matchNum[1]);
+            if (numero !== '0000') {
+              extraidos[`${sorteo}_${loteria}`] = numero;
             }
           });
         });
+      });
 
-        if (huboCambios) {
-          guardarDatos();
-          renderCabezasTable();
+      // 2) Carteles en vivo durante "SORTEANDO" (ej: "Santa Fe Primera - Salió el 5493 a la cabeza")
+      const regexCabezaVivo = /(PROVINCIA|CIUDAD|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO|URUGUAY)\s+(LA PREVIA|PREVIA|EL PRIMERO|PRIMERO|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\s*[-–]?\s*SALIO EL\s+(\d{3,4})\s+A LA CABEZA/g;
+      let matchVivo;
+      while ((matchVivo = regexCabezaVivo.exec(textoCompleto)) !== null) {
+        const loteria = MAPA_LOTERIAS_NOTITIMBA[matchVivo[1]];
+        let sorteo = MAPA_COLUMNAS_NOTITIMBA[matchVivo[2]];
+        if (!loteria || !sorteo) continue;
+
+        if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
+          sorteo = 'MATUTINA';
         }
-      } catch (err) {
-        setEstadoConexion(false);
+        if (estaDeshabilitado(loteria, sorteo) || estaEnPausaPreSorteo(sorteo, ahora)) continue;
+
+        const numero = formatearNumeroLoteria(loteria, matchVivo[3]);
+        if (numero !== '0000') {
+          extraidos[`${sorteo}_${loteria}`] = numero;
+        }
+      }
+
+      // 3) Tablas provisorias en vivo de Provincia y Ciudad
+      const matchSorteoVivo = textoCompleto.match(/DEL SORTEO\s+"([^"]+)"/);
+      if (matchSorteoVivo) {
+        const sorteoVivo = MAPA_COLUMNAS_NOTITIMBA[normalizarTexto(matchSorteoVivo[1])];
+        if (sorteoVivo && !estaEnPausaPreSorteo(sorteoVivo, ahora)) {
+          tablas.forEach((tabla) => {
+            const txtTabla = normalizarTexto(tabla.textContent);
+            let loteriaVivo = null;
+            if (txtTabla.includes('LOTERIA DE LA PROVINCIA')) loteriaVivo = 'PROVINCIA';
+            else if (txtTabla.includes('LOTERIA DE LA CIUDAD')) loteriaVivo = 'CIUDAD';
+            if (!loteriaVivo) return;
+
+            const matchPrimero = txtTabla.match(/\b1\s+(\d{4})\b/);
+            if (matchPrimero && matchPrimero[1] !== '0000') {
+              extraidos[`${sorteoVivo}_${loteriaVivo}`] = matchPrimero[1];
+            }
+          });
+        }
+      }
+
+      const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
+      let huboCambios = false;
+
+      SORTEOS.forEach((sorteo) => {
+        if (estaEnPausaPreSorteo(sorteo, ahora)) return;
+
+        const clavesSorteo = Object.keys(extraidos).filter((k) => k.startsWith(`${sorteo}_`));
+        if (clavesSorteo.length === 0) return;
+
+        const borradoHoy = valoresBorrados[sorteo];
+        if (
+          borradoHoy &&
+          borradoHoy.fecha === hoy &&
+          clavesSorteo.every((k) => borradoHoy.valores[k] === extraidos[k])
+        ) {
+          return;
+        }
+
+        clavesSorteo.forEach((key) => {
+          if (manuales[key]) return;
+          if (datos[key] !== extraidos[key]) {
+            datos[key] = extraidos[key];
+            huboCambios = true;
+          }
+        });
+      });
+
+      if (huboCambios) {
+        guardarDatos();
+        renderCabezasTable();
       }
     }
 
@@ -844,14 +856,12 @@
     window.addEventListener('keydown', resetearMouse);
     window.addEventListener('click', resetearMouse);
 
-    // Inicialización
     actualizarReloj();
     setInterval(actualizarReloj, 1000);
     renderCabezasTable();
     enfocarTablero();
     resetearMouse();
 
-    // Consulta automática inicial y luego cada 30 segundos
     sincronizarNotiTimba();
     setInterval(sincronizarNotiTimba, 30000);
 
