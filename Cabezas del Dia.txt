@@ -281,44 +281,77 @@
   <script>
     // URL de Vercel (se usa automáticamente cuando corre como APK en el Watch Onn)
     const VERCEL_BASE_URL = 'https://cabezasdeldia-automatizado-agencia-beige.vercel.app';
-    const PROXY_NACIONAL = window.location.protocol.startsWith('http')
-      ? '/proxy-nacional'
-      : `${VERCEL_BASE_URL}/proxy-nacional`;
+    const PROXY_NOTITIMBA = window.location.protocol.startsWith('http')
+      ? '/proxy-notitimba'
+      : `${VERCEL_BASE_URL}/proxy-notitimba`;
 
     const SORTEOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
 
-    const ALIAS_LOTERIAS = {
-      'PROVINCIA':  ['PROVINCIA', 'BUENOS AIRES'],
-      'CIUDAD':     ['CIUDAD', 'NACIONAL'],
-      'SANTA FE':   ['SANTA FE', 'SANTA FÉ'],
-      'CORDOBA':    ['CORDOBA', 'CÓRDOBA'],
-      'ENTRE RIOS': ['ENTRE RIOS', 'ENTRE RÍOS'],
-      'MONTEVIDEO': ['ORO URUGUAY', 'MONTEVIDEO']
+    const MAPA_LOTERIAS_NOTITIMBA = {
+      'LA PROVINCIA': 'PROVINCIA',
+      'PROVINCIA': 'PROVINCIA',
+      'BUENOS AIRES': 'PROVINCIA',
+      'LA CIUDAD': 'CIUDAD',
+      'CIUDAD': 'CIUDAD',
+      'NACIONAL': 'CIUDAD',
+      'SANTA FE': 'SANTA FE',
+      'CORDOBA': 'CORDOBA',
+      'ENTRE RIOS': 'ENTRE RIOS',
+      'MONTEVIDEO': 'MONTEVIDEO',
+      'URUGUAY': 'MONTEVIDEO',
+      'URUGUAYA': 'MONTEVIDEO',
+      'QUINIELA URUGUAYA': 'MONTEVIDEO'
     };
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_auto_v2';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_v2';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_auto_v2';
+    const MAPA_COLUMNAS_NOTITIMBA = {
+      'PREVIA': 'LA PREVIA',
+      'LA PREVIA': 'LA PREVIA',
+      'PRIMERO': 'PRIMERA',
+      'EL PRIMERO': 'PRIMERA',
+      'PRIMERA': 'PRIMERA',
+      'MATUTINA': 'MATUTINA',
+      'MATUTINO': 'MATUTINA',
+      'VESPERTINA': 'VESPERTINA',
+      'VESPERTINO': 'VESPERTINA',
+      'NOCTURNA': 'NOCTURNA',
+      'NOCTURNO': 'NOCTURNA'
+    };
 
-    const HORARIOS_BORRADO = {
-      'LA PREVIA':  { h: 10, m: 10 },
-      'PRIMERA':    { h: 11, m: 55 },
-      'MATUTINA':   { h: 14, m: 55 },
-      'VESPERTINA': { h: 17, m: 55 },
-      'NOCTURNA':   { h: 20, m: 55 }
+    const STORAGE_KEY = 'cabezas_agencia_ruau_notitimba_v1';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_notitimba_v1';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_notitimba_v1';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_notitimba_v1';
+
+    // Horario de borrado y ventana de pausa antes de cada sorteo
+    const VENTANAS_SORTEO = {
+      'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 15 }, // 10:05 a 10:14
+      'PRIMERA':    { borrarMin: 11 * 60 + 50, inicioMin: 12 * 60 + 0  }, // 11:50 a 11:59
+      'MATUTINA':   { borrarMin: 14 * 60 + 50, inicioMin: 15 * 60 + 0  }, // 14:50 a 14:59
+      'VESPERTINA': { borrarMin: 17 * 60 + 50, inicioMin: 18 * 60 + 0  }, // 17:50 a 17:59
+      'NOCTURNA':   { borrarMin: 20 * 60 + 50, inicioMin: 21 * 60 + 0  }  // 20:50 a 20:59
     };
 
     let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
     let manuales = JSON.parse(localStorage.getItem(MANUAL_KEY)) || {};
     let ultimoBorrado = JSON.parse(localStorage.getItem(BORRADO_KEY)) || {};
+    let valoresBorrados = JSON.parse(localStorage.getItem(BORRADOS_VALORES_KEY)) || {};
     let estadoSabado15 = false;
 
     // Estado del modo edición manual de respaldo
     let editando = false;
     let filaActiva = 0;
     let colActiva = 0;
+
+    function normalizarTexto(str) {
+      return (str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toUpperCase();
+    }
 
     function enfocarTablero() {
       window.focus();
@@ -344,23 +377,38 @@
       return sorteo === 'MATUTINA' && montevideoMatutinaDeshabilitada(new Date());
     }
 
+    function estaEnPausaPreSorteo(sorteo, ahora = new Date()) {
+      const ventana = VENTANAS_SORTEO[sorteo];
+      if (!ventana) return false;
+      const minActual = ahora.getHours() * 60 + ahora.getMinutes();
+      return minActual >= ventana.borrarMin && minActual < ventana.inicioMin;
+    }
+
     function verificarBorradoAutomatico(ahora) {
       const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
       const minutosActuales = ahora.getHours() * 60 + ahora.getMinutes();
       let huboCambios = false;
 
       SORTEOS.forEach((sorteo) => {
-        const horario = HORARIOS_BORRADO[sorteo];
-        if (!horario) return;
+        const ventana = VENTANAS_SORTEO[sorteo];
+        if (!ventana) return;
 
-        const minutosBorrado = horario.h * 60 + horario.m;
-
-        if (minutosActuales >= minutosBorrado && ultimoBorrado[sorteo] !== hoy) {
+        if (minutosActuales >= ventana.borrarMin && ultimoBorrado[sorteo] !== hoy) {
+          const snapshotViejo = {};
           LOTERIAS.forEach((loteria) => {
             const key = `${sorteo}_${loteria}`;
+            if (datos[key]) {
+              snapshotViejo[key] = datos[key];
+            }
             delete datos[key];
             delete manuales[key];
           });
+
+          if (Object.keys(snapshotViejo).length > 0) {
+            valoresBorrados[sorteo] = { fecha: hoy, valores: snapshotViejo };
+            localStorage.setItem(BORRADOS_VALORES_KEY, JSON.stringify(valoresBorrados));
+          }
+
           ultimoBorrado[sorteo] = hoy;
           huboCambios = true;
         }
@@ -399,126 +447,153 @@
       dot.classList.add(online ? 'online' : 'offline');
     }
 
-    async function extraerSorteoDeNacional(sorteoBusqueda) {
-      const nombreLimpio = sorteoBusqueda.replace('LA ', '');
-      const urlPathCapital = nombreLimpio.charAt(0).toUpperCase() + nombreLimpio.slice(1).toLowerCase();
-      const urlPathLower = nombreLimpio.toLowerCase();
+    function coincideFechaHoyEnNotiTimba(textoPagina, ahora) {
+      const meses = [
+        'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
+        'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
+      ];
+      const dia = ahora.getDate();
+      const mes = meses[ahora.getMonth()];
+      const patronHoy = new RegExp(`\\b${dia}\\s+DE\\s+${mes}\\b`);
+
+      if (patronHoy.test(textoPagina)) return true;
+
+      // Si muestra explícitamente otra fecha ("Resultados del día ..."), evita cargar números de ayer
+      const matchOtraFecha = textoPagina.match(/RESULTADOS DEL DIA[^0-9]{0,20}(\d{1,2})\s+DE\s+([A-Z]+)/);
+      if (matchOtraFecha) {
+        return parseInt(matchOtraFecha[1], 10) === dia && matchOtraFecha[2] === mes;
+      }
+
+      return true;
+    }
+
+    async function sincronizarNotiTimba() {
+      const ahora = new Date();
+      verificarBorradoAutomatico(ahora);
 
       try {
-        let respuesta = await fetch(`${PROXY_NACIONAL}/${urlPathCapital}`);
-        if (!respuesta.ok) respuesta = await fetch(`${PROXY_NACIONAL}/${urlPathLower}`);
-        if (!respuesta.ok) respuesta = await fetch(`${PROXY_NACIONAL}/`);
+        const respuesta = await fetch(`${PROXY_NOTITIMBA}/lots/?t=${Date.now()}`, {
+          cache: 'no-store'
+        });
 
-        if (!respuesta.ok) return false;
+        if (!respuesta.ok) {
+          setEstadoConexion(false);
+          return;
+        }
 
-        const html = await respuesta.text();
+        // NotiTimba suele usar ISO-8859-1 para los acentos; decodifica evitando caracteres rotos
+        const buffer = await respuesta.arrayBuffer();
+        let html = new TextDecoder('utf-8').decode(buffer);
+        if (html.includes('\uFFFD')) {
+          html = new TextDecoder('iso-8859-1').decode(buffer);
+        }
+
         const doc = new DOMParser().parseFromString(html, 'text/html');
-        const bloques = doc.querySelectorAll('table, div, section, article, tbody');
-        let huboCambios = false;
+        const textoCompleto = normalizarTexto(doc.body ? doc.body.textContent : '');
 
-        const loteriasDelSorteo = ['LA PREVIA', 'PRIMERA'].includes(sorteoBusqueda)
-          ? ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS']
-          : ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
+        setEstadoConexion(true);
 
-        loteriasDelSorteo.forEach((jurId) => {
-          if (estaDeshabilitado(jurId, sorteoBusqueda)) return;
+        if (!coincideFechaHoyEnNotiTimba(textoCompleto, ahora)) {
+          return;
+        }
 
-          const key = `${sorteoBusqueda}_${jurId}`;
-          if (manuales[key]) return; // Respeta ediciones manuales
+        const extraidos = {};
+        const tablas = doc.querySelectorAll('table');
 
-          const aliasArray = ALIAS_LOTERIAS[jurId] || [jurId];
-          let cabezaValida = null;
+        tablas.forEach((tabla) => {
+          const filas = tabla.querySelectorAll('tr');
+          let mapaColumnas = null;
 
-          bloques.forEach((bloque) => {
-            const textoLimpio = bloque.innerHTML
-              .replace(/<[^>]+>/g, ' ')
-              .replace(/\b([0-9]{1,2})(mo|do|ro|to|vo|no|er|ma|da|ra|ta|va|na)\b/gi, '$1')
-              .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ]/g, ' ')
-              .replace(/\s+/g, ' ')
-              .toUpperCase();
+          filas.forEach((fila) => {
+            const celdas = Array.from(fila.querySelectorAll('th, td'));
+            if (celdas.length < 2) return;
 
-            const coincide = aliasArray.some((alias) => textoLimpio.includes(alias));
-            if (!coincide) return;
+            // Detecta fila de encabezados de sorteos (PREVIA, PRIMERO, MATUTINA, VESPERTINA, NOCTURNA)
+            const posiblesCols = {};
+            let colsDetectadas = 0;
 
-            const regex = /\b(0?[1-9]|1[0-9]|20)\s+(\d{2,4})\b/g;
-            let match;
-            const numerosExtraidos = [];
-            let cabezaBloque = null;
-
-            while ((match = regex.exec(textoLimpio)) !== null) {
-              const posicion = parseInt(match[1], 10) - 1;
-              let numero = match[2];
-
-              if (jurId !== 'MONTEVIDEO') {
-                if (numero.length === 3) numero = '0' + numero;
-                if (numero.length === 2) numero = '00' + numero;
-                if (numero.length === 1) numero = '000' + numero;
+            celdas.forEach((celda, idx) => {
+              const txt = normalizarTexto(celda.textContent);
+              if (MAPA_COLUMNAS_NOTITIMBA[txt]) {
+                posiblesCols[idx] = MAPA_COLUMNAS_NOTITIMBA[txt];
+                colsDetectadas++;
               }
+            });
 
-              if (numero !== '2026' && numero !== '2027' && posicion >= 0 && posicion < 20) {
-                numerosExtraidos.push(numero);
-                if (posicion === 0) {
-                  cabezaBloque = numero;
-                }
-              }
-            }
-
-            // Validación anti-basura: descarta tablas preliminares con números repetidos (ej: "0010")
-            const unicos = new Set(numerosExtraidos);
-            if (numerosExtraidos.length >= 5 && unicos.size <= 2) {
+            if (colsDetectadas >= 2) {
+              mapaColumnas = posiblesCols;
               return;
             }
 
-            if (cabezaBloque && cabezaBloque !== '0000') {
-              cabezaValida = cabezaBloque;
+            if (!mapaColumnas) return;
+
+            const nombreFila = normalizarTexto(celdas[0].textContent);
+            const loteria = MAPA_LOTERIAS_NOTITIMBA[nombreFila];
+            if (!loteria) return;
+
+            Object.entries(mapaColumnas).forEach(([idxStr, sorteoOriginal]) => {
+              const celdaValor = celdas[parseInt(idxStr, 10)];
+              if (!celdaValor) return;
+
+              let sorteo = sorteoOriginal;
+              // En Uruguay el sorteo de las 15:00 se denomina "Vespertina" y ocupa la fila Matutina
+              if (loteria === 'MONTEVIDEO' && sorteo === 'VESPERTINA') {
+                sorteo = 'MATUTINA';
+              }
+
+              if (estaDeshabilitado(loteria, sorteo)) return;
+              if (estaEnPausaPreSorteo(sorteo, ahora)) return;
+
+              const textoValor = normalizarTexto(celdaValor.textContent);
+              const matchNum = textoValor.match(/\b(\d{3,4})\b/);
+              if (!matchNum) return;
+
+              let numero = matchNum[1];
+              if (loteria !== 'MONTEVIDEO' && numero.length === 3) {
+                numero = '0' + numero;
+              }
+
+              if (numero !== '0000') {
+                extraidos[`${sorteo}_${loteria}`] = numero;
+              }
+            });
+          });
+        });
+
+        const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
+        let huboCambios = false;
+
+        SORTEOS.forEach((sorteo) => {
+          if (estaEnPausaPreSorteo(sorteo, ahora)) return;
+
+          const clavesSorteo = Object.keys(extraidos).filter((k) => k.startsWith(`${sorteo}_`));
+          if (clavesSorteo.length === 0) return;
+
+          // Evita re-cargar los números de ayer si NotiTimba todavía no actualizó ese turno
+          const borradoHoy = valoresBorrados[sorteo];
+          if (
+            borradoHoy &&
+            borradoHoy.fecha === hoy &&
+            clavesSorteo.every((k) => borradoHoy.valores[k] === extraidos[k])
+          ) {
+            return;
+          }
+
+          clavesSorteo.forEach((key) => {
+            if (manuales[key]) return;
+            if (datos[key] !== extraidos[key]) {
+              datos[key] = extraidos[key];
+              huboCambios = true;
             }
           });
-
-          if (cabezaValida && datos[key] !== cabezaValida) {
-            datos[key] = cabezaValida;
-            huboCambios = true;
-          }
         });
 
         if (huboCambios) {
           guardarDatos();
           renderCabezasTable();
         }
-        return true;
-      } catch (error) {
-        return false;
-      }
-    }
-
-    async function gestorHorariosAgencia() {
-      const now = new Date();
-      verificarBorradoAutomatico(now);
-
-      const h = now.getHours();
-      const m = now.getMinutes();
-      const timeNum = h * 100 + m;
-
-      const tareas = [];
-
-      if ((timeNum >= 730 && timeNum <= 1009) || (timeNum >= 1015 && timeNum <= 2359)) {
-        tareas.push(extraerSorteoDeNacional('LA PREVIA'));
-      }
-      if ((timeNum >= 730 && timeNum <= 1154) || (timeNum >= 1200 && timeNum <= 2359)) {
-        tareas.push(extraerSorteoDeNacional('PRIMERA'));
-      }
-      if ((timeNum >= 730 && timeNum <= 1454) || (timeNum >= 1500 && timeNum <= 2359)) {
-        tareas.push(extraerSorteoDeNacional('MATUTINA'));
-      }
-      if ((timeNum >= 730 && timeNum <= 1754) || (timeNum >= 1800 && timeNum <= 2359)) {
-        tareas.push(extraerSorteoDeNacional('VESPERTINA'));
-      }
-      if ((timeNum >= 730 && timeNum <= 2054) || (timeNum >= 2100 && timeNum <= 2359)) {
-        tareas.push(extraerSorteoDeNacional('NOCTURNA'));
-      }
-
-      if (tareas.length > 0) {
-        const resultados = await Promise.all(tareas);
-        setEstadoConexion(resultados.some(Boolean));
+      } catch (err) {
+        setEstadoConexion(false);
       }
     }
 
@@ -587,7 +662,7 @@
 
       if (nuevoValor === '') {
         delete datos[key];
-        delete manuales[key]; // Al borrar con Supr vuelve a permitir actualización automática
+        delete manuales[key]; // Al borrar con Supr vuelve a permitir carga automática
       } else {
         datos[key] = nuevoValor;
         manuales[key] = true; // Protege el número cargado a mano
@@ -737,9 +812,9 @@
     enfocarTablero();
     resetearMouse();
 
-    // Consulta automática inicial y luego cada 1 minuto
-    gestorHorariosAgencia();
-    setInterval(gestorHorariosAgencia, 60000);
+    // Consulta automática inicial y luego cada 30 segundos
+    sincronizarNotiTimba();
+    setInterval(sincronizarNotiTimba, 30000);
 
     document.addEventListener('DOMContentLoaded', enfocarTablero);
     window.addEventListener('load', () => {
