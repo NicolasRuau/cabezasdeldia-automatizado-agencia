@@ -52,10 +52,33 @@
       line-height: 1.15;
     }
 
+    .time-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
     .time {
       font-size: 4.0vh;
       font-weight: 900;
       letter-spacing: 0.5px;
+    }
+
+    .sync-dot {
+      width: 1.4vh;
+      height: 1.4vh;
+      border-radius: 50%;
+      background-color: #ffc107;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.4);
+      transition: background-color 0.3s ease;
+    }
+
+    .sync-dot.online {
+      background-color: #00e676;
+    }
+
+    .sync-dot.offline {
+      background-color: #ff5252;
     }
 
     .date {
@@ -120,13 +143,13 @@
     thead th:first-child {
       background-color: #000b9e;
       font-size: 3.0vh;
-      width: 17.5%;
+      width: 18.5%;
       white-space: nowrap;
     }
 
     .col-header {
       background-color: #3f9100;
-      font-size: 3.1vh;
+      font-size: 2.9vh;
     }
 
     .col-header-content {
@@ -138,8 +161,8 @@
     }
 
     .col-logo {
-      width: 6vh;
-      height: 6vh;
+      width: 4.8vh;
+      height: 4.8vh;
       border-radius: 50%;
       object-fit: cover;
       background-color: #ffffff;
@@ -154,7 +177,7 @@
     .row-label {
       background-color: #ffffff;
       color: #000b9e;
-      font-size: 4.1vh;
+      font-size: 3.8vh;
       font-weight: 900;
       text-transform: uppercase;
     }
@@ -192,7 +215,10 @@
   <div class="container">
     <div class="header">
       <div class="datetime">
-        <div class="time" id="clock">00:00</div>
+        <div class="time-row">
+          <div class="time" id="clock">00:00</div>
+          <div class="sync-dot" id="syncDot" title="Estado de sincronización"></div>
+        </div>
         <div class="date" id="date">---</div>
       </div>
       <div class="main-title">CABEZAS DEL DÍA</div>
@@ -249,11 +275,19 @@
   </div>
 
   <script>
+    // URL de tu proyecto en Vercel (usada cuando corre como APK en el Watch Onn)
+    const VERCEL_BASE_URL = 'https://cabezasdeldia-automatizado-agencia.vercel.app';
+    const API_URL = window.location.protocol.startsWith('http')
+      ? '/api/cabezas'
+      : `${VERCEL_BASE_URL}/api/cabezas`;
+
     const SORTEOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
-    const STORAGE_KEY = 'cabezas_agencia_ruau_v1';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_v1';
+
+    const STORAGE_KEY = 'cabezas_agencia_ruau_auto_v1';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_v1';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_auto_v1';
 
     const HORARIOS_BORRADO = {
       'LA PREVIA':  { h: 10, m: 5 },
@@ -264,10 +298,11 @@
     };
 
     let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    let manuales = JSON.parse(localStorage.getItem(MANUAL_KEY)) || {};
     let ultimoBorrado = JSON.parse(localStorage.getItem(BORRADO_KEY)) || {};
     let estadoSabado15 = false;
 
-    // Estado del modo edición
+    // Estado del modo edición manual de respaldo
     let editando = false;
     let filaActiva = 0;
     let colActiva = 0;
@@ -281,6 +316,7 @@
 
     function guardarDatos() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(datos));
+      localStorage.setItem(MANUAL_KEY, JSON.stringify(manuales));
     }
 
     function montevideoMatutinaDeshabilitada(ahora) {
@@ -292,7 +328,6 @@
     function estaDeshabilitado(loteria, sorteo) {
       if (loteria !== 'MONTEVIDEO') return false;
       if (MONTEVIDEO_DESHABILITADOS.includes(sorteo)) return true;
-
       return sorteo === 'MATUTINA' && montevideoMatutinaDeshabilitada(new Date());
     }
 
@@ -309,7 +344,9 @@
 
         if (minutosActuales >= minutosBorrado && ultimoBorrado[sorteo] !== hoy) {
           LOTERIAS.forEach((loteria) => {
-            delete datos[`${sorteo}_${loteria}`];
+            const key = `${sorteo}_${loteria}`;
+            delete datos[key];
+            delete manuales[key];
           });
           ultimoBorrado[sorteo] = hoy;
           huboCambios = true;
@@ -340,6 +377,46 @@
       }
 
       verificarBorradoAutomatico(ahora);
+    }
+
+    async function sincronizarResultados() {
+      const dot = document.getElementById('syncDot');
+      try {
+        const resp = await fetch(`${API_URL}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!resp.ok) throw new Error('Error HTTP');
+
+        const payload = await resp.json();
+        if (!payload.ok) throw new Error('Respuesta inválida');
+
+        if (dot) {
+          dot.classList.remove('offline');
+          dot.classList.add('online');
+        }
+
+        // Solo carga resultados si corresponden a la fecha de hoy
+        if (!payload.es_hoy || !payload.resultados) return;
+
+        let huboCambios = false;
+        Object.entries(payload.resultados).forEach(([key, valor]) => {
+          // No pisa celdas que se cargaron o corrigieron a mano
+          if (manuales[key]) return;
+
+          if (valor && datos[key] !== valor) {
+            datos[key] = valor;
+            huboCambios = true;
+          }
+        });
+
+        if (huboCambios) {
+          guardarDatos();
+          renderCabezasTable();
+        }
+      } catch (err) {
+        if (dot) {
+          dot.classList.remove('online');
+          dot.classList.add('offline');
+        }
+      }
     }
 
     function renderCabezasTable() {
@@ -407,8 +484,10 @@
 
       if (nuevoValor === '') {
         delete datos[key];
+        delete manuales[key]; // Si se borra con Supr, vuelve a permitir carga automática
       } else {
         datos[key] = nuevoValor;
+        manuales[key] = true; // Marca edición manual para que no la pise el refresco
       }
       guardarDatos();
 
@@ -446,7 +525,6 @@
     }
 
     document.addEventListener('keydown', (e) => {
-      // Bloquea Tab por completo para evitar focos sueltos
       if (e.key === 'Tab' || e.keyCode === 9) {
         e.preventDefault();
         e.stopPropagation();
@@ -456,14 +534,13 @@
 
       activarPantallaCompleta();
 
-      // Si no está editando: Enter entra directo en LA PREVIA - PROVINCIA
       if (!editando) {
         if (esTeclaEnter(e)) {
           e.preventDefault();
           e.stopPropagation();
           editando = true;
-          filaActiva = 0; // LA PREVIA
-          colActiva = 0;  // PROVINCIA
+          filaActiva = 0;
+          colActiva = 0;
           actualizarResaltado();
           enfocarTablero();
         } else if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
@@ -476,7 +553,6 @@
         return;
       }
 
-      // Enter confirma y sale del modo edición
       if (esTeclaEnter(e)) {
         e.preventDefault();
         e.stopPropagation();
@@ -486,7 +562,6 @@
         return;
       }
 
-      // Flechas para moverse entre celdas
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         moverCelda(0, 1);
@@ -508,14 +583,12 @@
         return;
       }
 
-      // Delete (Supr) borra todo el contenido de la celda actual
       if (e.key === 'Delete') {
         e.preventDefault();
         actualizarCeldaActiva('');
         return;
       }
 
-      // Backspace borra el último dígito
       if (e.key === 'Backspace') {
         e.preventDefault();
         const sorteo = SORTEOS[filaActiva];
@@ -525,7 +598,6 @@
         return;
       }
 
-      // Escribir números (0 al 9)
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         const sorteo = SORTEOS[filaActiva];
@@ -536,7 +608,6 @@
           const nuevo = actual + e.key;
           actualizarCeldaActiva(nuevo);
 
-          // Al completar los 4 dígitos, salta solo a la siguiente columna
           if (nuevo.length === 4) {
             moverCelda(0, 1);
           }
@@ -544,11 +615,15 @@
       }
     }, true);
 
-    // Inicialización y captura automática de foco al abrir
+    // Inicialización
     actualizarReloj();
     setInterval(actualizarReloj, 1000);
     renderCabezasTable();
     enfocarTablero();
+
+    // Consulta automática inicial y luego cada 45 segundos
+    sincronizarResultados();
+    setInterval(sincronizarResultados, 45000);
 
     document.addEventListener('DOMContentLoaded', enfocarTablero);
     window.addEventListener('load', () => {
