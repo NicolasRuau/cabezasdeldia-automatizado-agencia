@@ -1,46 +1,37 @@
-const TURNOS = [
-  { key: 'LA PREVIA',  path: 'Previa' },
-  { key: 'PRIMERA',    path: 'Primera' },
-  { key: 'MATUTINA',   path: 'Matutina' },
-  { key: 'VESPERTINA', path: 'Vespertina' },
-  { key: 'NOCTURNA',   path: 'Nocturna' }
-];
-
-const ALIAS_LOTERIAS = {
-  'PROVINCIA':  ['PROVINCIA', 'BUENOS AIRES'],
-  'CIUDAD':     ['CIUDAD', 'NACIONAL'],
-  'SANTA FE':   ['SANTA FE'],
-  'CORDOBA':    ['CORDOBA'],
-  'ENTRE RIOS': ['ENTRE RIOS'],
-  'MONTEVIDEO': ['ORO URUGUAY', 'MONTEVIDEO', 'URUGUAY']
+const MAPA_LOTERIAS = {
+  'CIUDAD':       'CIUDAD',
+  'NACIONAL':     'CIUDAD',
+  'PROVINCIA':    'PROVINCIA',
+  'BUENOS AIRES': 'PROVINCIA',
+  'SANTA FE':     'SANTA FE',
+  'CORDOBA':      'CORDOBA',
+  'ENTRE RIOS':   'ENTRE RIOS',
+  'MONTEVIDEO':   'MONTEVIDEO'
 };
 
-const MAPA_TURNO_TEXTO = {
+const MAPA_TURNOS = {
   'PREVIA':     'LA PREVIA',
   'LA PREVIA':  'LA PREVIA',
   'PRIMERA':    'PRIMERA',
+  'LA PRIMERA': 'PRIMERA',
   'MATUTINA':   'MATUTINA',
   'VESPERTINA': 'VESPERTINA',
   'NOCTURNA':   'NOCTURNA'
 };
 
-function normalizarTexto(str) {
-  return (str || '')
+const ORDEN_TURNOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
+
+function limpiarHtmlATexto(html) {
+  return (html || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase();
-}
-
-function detectarLoterias(texto) {
-  const encontradas = new Set();
-  for (const [loteria, aliases] of Object.entries(ALIAS_LOTERIAS)) {
-    if (aliases.some((alias) => texto.includes(alias))) {
-      encontradas.add(loteria);
-    }
-  }
-  return Array.from(encontradas);
 }
 
 function formatearNumero(loteria, raw) {
@@ -51,8 +42,7 @@ function formatearNumero(loteria, raw) {
   return num;
 }
 
-async function obtenerTurno(turnoObj) {
-  const url = `https://quinielanacional1.com.ar/${turnoObj.path}`;
+async function fetchHtml(url) {
   const resp = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -60,75 +50,75 @@ async function obtenerTurno(turnoObj) {
       'Accept-Language': 'es-AR,es;q=0.9'
     }
   });
+  if (!resp.ok) return null;
 
-  if (!resp.ok) return {};
+  const buffer = await resp.arrayBuffer();
+  let html = new TextDecoder('utf-8').decode(buffer);
+  if (html.includes('\uFFFD')) {
+    html = new TextDecoder('iso-8859-1').decode(buffer);
+  }
+  return html;
+}
 
-  const html = await resp.text();
-  const extraidos = {};
+async function leerJugandoOnline() {
+  const html = await fetchHtml('https://www.jugandoonline.com.ar/');
+  if (!html) return {};
 
-  // 1) Analiza cada <table> de forma estrictamente aislada
-  const regexTablas = /<table\b[^>]*>([\s\S]*?)<\/table>/gi;
-  let tableMatch;
+  let texto = limpiarHtmlATexto(html);
 
-  while ((tableMatch = regexTablas.exec(html)) !== null) {
-    const tableHtml = tableMatch[1];
-
-    const firstRowMatch = tableHtml.match(/<(?:caption|thead|tr)\b[^>]*>([\s\S]*?)<\/(?:caption|thead|tr)>/i);
-    let headerText = firstRowMatch
-      ? normalizarTexto(firstRowMatch[1].replace(/<[^>]+>/g, ' '))
-      : '';
-    let loteriasEnHeader = detectarLoterias(headerText);
-
-    if (loteriasEnHeader.length === 0) {
-      const prevChunk = html.slice(Math.max(0, tableMatch.index - 140), tableMatch.index);
-      headerText = normalizarTexto(prevChunk.replace(/<[^>]+>/g, ' '));
-      loteriasEnHeader = detectarLoterias(headerText);
-    }
-
-    // Solo acepta tablas que pertenezcan inequívocamente a UNA sola jurisdicción
-    if (loteriasEnHeader.length !== 1) continue;
-    const loteria = loteriasEnHeader[0];
-
-    const textoTabla = normalizarTexto(tableHtml.replace(/<[^>]+>/g, ' '))
-      .replace(/\b([0-9]{1,2})(MO|DO|RO|TO|VO|NO|ER|MA|DA|RA|TA|VA|NA)\b/g, '$1');
-
-    // Exige premios de 3 o 4 dígitos (ignora horarios como 12:00 o 15:00)
-    const regexPremios = /\b(0?[1-9]|1[0-9]|20)\s+(\d{3,4})\b/g;
-    let m;
-    const nums = [];
-    let cabeza = null;
-
-    while ((m = regexPremios.exec(textoTabla)) !== null) {
-      const pos = parseInt(m[1], 10) - 1;
-      const num = formatearNumero(loteria, m[2]);
-      if (num !== '2026' && num !== '2027' && pos >= 0 && pos < 20) {
-        nums.push(num);
-        if (pos === 0) cabeza = num;
-      }
-    }
-
-    if (nums.length >= 8 && new Set(nums).size >= 4 && cabeza && cabeza !== '0000') {
-      extraidos[`${turnoObj.key}_${loteria}`] = cabeza;
-    }
+  // Toma únicamente el bloque de resultados de hoy (excluye el bloque de ayer si existe)
+  const idxHoy = texto.indexOf('RESULTADOS DE LAS QUINIELAS');
+  if (idxHoy !== -1) {
+    texto = texto.slice(idxHoy);
+  }
+  const idxAyer = texto.indexOf('RESULTADOS DE LAS QUINIELAS DE AYER');
+  if (idxAyer !== -1) {
+    texto = texto.slice(0, idxAyer);
   }
 
-  // 2) Respaldo con la frase descriptiva principal de la página
-  const textoPlano = normalizarTexto(html.replace(/<[^>]+>/g, ' '));
+  const resultados = {};
+  const regexBloque = /\b(CIUDAD|NACIONAL|PROVINCIA|BUENOS AIRES|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO)\s+(?:LA\s+)?PREVIA\s+(-{2,4}|\d{3,4})\s+(?:LA\s+)?PRIMERA\s+(-{2,4}|\d{3,4})\s+MATUTINA\s+(-{2,4}|\d{3,4})\s+VESPERTINA\s+(-{2,4}|\d{3,4})\s+NOCTURNA\s+(-{2,4}|\d{3,4})\b/g;
+
+  let match;
+  while ((match = regexBloque.exec(texto)) !== null) {
+    const loteria = MAPA_LOTERIAS[match[1]];
+    if (!loteria) continue;
+
+    ORDEN_TURNOS.forEach((turno, idx) => {
+      const valor = match[idx + 2];
+      if (/^\d{3,4}$/.test(valor)) {
+        const num = formatearNumero(loteria, valor);
+        if (num !== '0000') {
+          resultados[`${turno}_${loteria}`] = num;
+        }
+      }
+    });
+  }
+
+  return resultados;
+}
+
+async function leerQuinielaNacionalPortada() {
+  const html = await fetchHtml('https://quinielanacional1.com.ar/');
+  if (!html) return {};
+
+  const texto = limpiarHtmlATexto(html);
+  const resultados = {};
   const regexFrase = /\b(\d{3,4})\s*:\s*[^.]{5,140}?\bPRIMER PREMIO DE LA QUINIELA\s+(CIUDAD|NACIONAL|BUENOS AIRES|PROVINCIA|CORDOBA|SANTA FE|ENTRE RIOS)\s*,?\s*TURNO\s+(PREVIA|PRIMERA|MATUTINA|VESPERTINA|NOCTURNA)\b/g;
-  let matchFrase;
 
-  while ((matchFrase = regexFrase.exec(textoPlano)) !== null) {
-    const loteriasFrase = detectarLoterias(matchFrase[2]);
-    const sorteoFrase = MAPA_TURNO_TEXTO[matchFrase[3]];
-    if (loteriasFrase.length === 1 && sorteoFrase) {
-      const num = formatearNumero(loteriasFrase[0], matchFrase[1]);
-      if (num !== '0000' && !extraidos[`${sorteoFrase}_${loteriasFrase[0]}`]) {
-        extraidos[`${sorteoFrase}_${loteriasFrase[0]}`] = num;
-      }
+  let match;
+  while ((match = regexFrase.exec(texto)) !== null) {
+    const loteria = MAPA_LOTERIAS[match[2]];
+    const turno = MAPA_TURNOS[match[3]];
+    if (!loteria || !turno) continue;
+
+    const num = formatearNumero(loteria, match[1]);
+    if (num !== '0000') {
+      resultados[`${turno}_${loteria}`] = num;
     }
   }
 
-  return extraidos;
+  return resultados;
 }
 
 module.exports = async (req, res) => {
@@ -141,11 +131,12 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const listas = await Promise.all(
-      TURNOS.map((t) => obtenerTurno(t).catch(() => ({})))
-    );
+    const [deJugando, deNacional] = await Promise.all([
+      leerJugandoOnline().catch(() => ({})),
+      leerQuinielaNacionalPortada().catch(() => ({}))
+    ]);
 
-    const resultados = Object.assign({}, ...listas);
+    const resultados = { ...deNacional, ...deJugando };
     return res.status(200).json({ ok: true, resultados });
   } catch (err) {
     return res.status(500).json({ ok: false, resultados: {} });
