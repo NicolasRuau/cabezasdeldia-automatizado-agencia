@@ -288,10 +288,10 @@
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v3';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v3';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v3';
-    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v3';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v4';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v4';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v4';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v4';
 
     // Borra 10 minutos antes y comienza a buscar 1 minuto después de la hora oficial
     const VENTANAS_SORTEO = {
@@ -340,7 +340,6 @@
       return `${fecha.getFullYear()}-${fecha.getMonth() + 1}-${fecha.getDate()}`;
     }
 
-    // Calcula el ciclo vigente de cada turno (contempla apagados de TV fuera de 07:30-14:30 y 16:00-20:45)
     function obtenerCicloSorteo(sorteo, ahora = new Date()) {
       const ventana = VENTANAS_SORTEO[sorteo];
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
@@ -419,12 +418,24 @@
       dot.classList.add(online ? 'online' : 'offline');
     }
 
+    // Cada 5s durante la ventana activa de cada sorteo; cada 30s el resto del día
+    function esHorarioSorteoEnVivo(ahora = new Date()) {
+      const min = ahora.getHours() * 60 + ahora.getMinutes();
+      return (
+        (min >= 10 * 60 + 15 && min <= 10 * 60 + 45) ||
+        (min >= 12 * 60 + 0  && min <= 12 * 60 + 30) ||
+        (min >= 15 * 60 + 0  && min <= 15 * 60 + 30) ||
+        (min >= 18 * 60 + 0  && min <= 18 * 60 + 30) ||
+        (min >= 21 * 60 + 0  && min <= 21 * 60 + 35)
+      );
+    }
+
     async function sincronizarResultados() {
       const ahora = new Date();
       verificarBorradoAutomatico(ahora);
 
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
-      if (minActual < 7 * 60 + 25 || minActual > 21 * 60 + 30) return;
+      if (minActual < 7 * 60 + 25 || minActual > 21 * 60 + 35) return;
 
       try {
         const resp = await fetch(`${API_RESULTADOS_URL}?t=${Date.now()}`, { cache: 'no-store' });
@@ -462,6 +473,7 @@
 
           clavesSorteo.forEach((key) => {
             const [, loteria] = key.split('_');
+            if (loteria === 'MONTEVIDEO') return;
             if (estaDeshabilitado(loteria, sorteo)) return;
             if (manuales[key]) return;
 
@@ -479,6 +491,12 @@
       } catch (err) {
         setEstadoConexion(false);
       }
+    }
+
+    async function cicloSincronizacion() {
+      await sincronizarResultados();
+      const espera = esHorarioSorteoEnVivo() ? 5000 : 30000;
+      setTimeout(cicloSincronizacion, espera);
     }
 
     function renderCabezasTable() {
@@ -695,8 +713,7 @@
     enfocarTablero();
     resetearMouse();
 
-    sincronizarResultados();
-    setInterval(sincronizarResultados, 30000);
+    cicloSincronizacion();
 
     document.addEventListener('DOMContentLoaded', enfocarTablero);
     window.addEventListener('load', () => {

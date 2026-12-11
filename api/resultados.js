@@ -7,8 +7,7 @@ const MAPA_LOTERIAS = {
   'BUENOS AIRES':  'PROVINCIA',
   'SANTA FE':      'SANTA FE',
   'CORDOBA':       'CORDOBA',
-  'ENTRE RIOS':    'ENTRE RIOS',
-  'MONTEVIDEO':    'MONTEVIDEO'
+  'ENTRE RIOS':    'ENTRE RIOS'
 };
 
 const MAPA_TURNOS = {
@@ -36,20 +35,22 @@ function limpiarHtmlATexto(html) {
     .toUpperCase();
 }
 
-function formatearNumero(loteria, raw) {
-  let num = raw;
-  if (loteria !== 'MONTEVIDEO' && num.length === 3) {
-    num = '0' + num;
-  }
-  return num;
+function formatearNumero(raw) {
+  return raw.length === 3 ? '0' + raw : raw;
 }
 
 async function fetchHtml(url) {
-  const resp = await fetch(url, {
+  const sep = url.includes('?') ? '&' : '?';
+  const urlSinCache = `${url}${sep}_=${Date.now()}`;
+
+  const resp = await fetch(urlSinCache, {
+    signal: AbortSignal.timeout(4500),
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'es-AR,es;q=0.9'
+      'Accept-Language': 'es-AR,es;q=0.9',
+      'Cache-Control': 'no-cache',
+      'Pragma': 'no-cache'
     }
   });
   if (!resp.ok) return null;
@@ -63,7 +64,7 @@ async function fetchHtml(url) {
 }
 
 async function leerJugandoOnlineHome() {
-  const html = await fetchHtml('https://www.jugandoonline.com.ar/');
+  const html = await fetchHtml('https://www.jugandoonline.com.ar/rHome.aspx');
   if (!html) return {};
 
   let texto = limpiarHtmlATexto(html);
@@ -78,7 +79,7 @@ async function leerJugandoOnlineHome() {
   }
 
   const resultados = {};
-  const regexBloque = /\b(CIUDAD|NACIONAL|PROVINCIA|BUENOS AIRES|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO)\s+(?:LA\s+)?PREVIA\s+(-{2,4}|\d{3,4})\s+(?:LA\s+)?PRIMERA\s+(-{2,4}|\d{3,4})\s+MATUTINA\s+(-{2,4}|\d{3,4})\s+VESPERTINA\s+(-{2,4}|\d{3,4})\s+NOCTURNA\s+(-{2,4}|\d{3,4})\b/g;
+  const regexBloque = /\b(CIUDAD|NACIONAL|PROVINCIA|BUENOS AIRES|SANTA FE|CORDOBA|ENTRE RIOS)\s+(?:LA\s+)?PREVIA\s+(-{2,4}|\d{3,4})\s+(?:LA\s+)?PRIMERA\s+(-{2,4}|\d{3,4})\s+MATUTINA\s+(-{2,4}|\d{3,4})\s+VESPERTINA\s+(-{2,4}|\d{3,4})\s+NOCTURNA\s+(-{2,4}|\d{3,4})\b/g;
 
   let match;
   while ((match = regexBloque.exec(texto)) !== null) {
@@ -88,7 +89,7 @@ async function leerJugandoOnlineHome() {
     ORDEN_TURNOS.forEach((turno, idx) => {
       const valor = match[idx + 2];
       if (/^\d{3,4}$/.test(valor)) {
-        const num = formatearNumero(loteria, valor);
+        const num = formatearNumero(valor);
         if (num !== '0000') {
           resultados[`${turno}_${loteria}`] = num;
         }
@@ -105,7 +106,7 @@ async function leerPaginaTurnoJugando(turnoClave, pathAspx) {
 
   const texto = limpiarHtmlATexto(html);
   const resultados = {};
-  const regexBloque = /\b(CIUDAD|NACIONAL|PROV\.?\s*BS\.?\s*AS\.?|PROVINCIA|BUENOS AIRES|SANTA FE|CORDOBA|ENTRE RIOS|MONTEVIDEO)\s+(?:LA\s+)?(?:PREVIA|PRIMERA|MATUTIN[OA]|VESPERTIN[OA]|NOCTURN[OA])\s+\d{1,2}:\d{2}\s*HS\.?\s+1\.?\s+(\d{3,4})\b/g;
+  const regexBloque = /\b(CIUDAD|NACIONAL|PROV\.?\s*BS\.?\s*AS\.?|PROVINCIA|BUENOS AIRES|SANTA FE|CORDOBA|ENTRE RIOS)\s+(?:LA\s+)?(?:PREVIA|PRIMERA|MATUTIN[OA]|VESPERTIN[OA]|NOCTURN[OA])\s+\d{1,2}:\d{2}\s*HS\.?\s+1\.?\s+(\d{3,4})\b/g;
 
   let match;
   while ((match = regexBloque.exec(texto)) !== null) {
@@ -113,7 +114,7 @@ async function leerPaginaTurnoJugando(turnoClave, pathAspx) {
     const loteria = MAPA_LOTERIAS[rawLoteria];
     if (!loteria) continue;
 
-    const num = formatearNumero(loteria, match[2]);
+    const num = formatearNumero(match[2]);
     if (num !== '0000') {
       resultados[`${turnoClave}_${loteria}`] = num;
     }
@@ -136,13 +137,32 @@ async function leerQuinielaNacionalPortada() {
     const turno = MAPA_TURNOS[match[3]];
     if (!loteria || !turno) continue;
 
-    const num = formatearNumero(loteria, match[1]);
+    const num = formatearNumero(match[1]);
     if (num !== '0000') {
       resultados[`${turno}_${loteria}`] = num;
     }
   }
 
   return resultados;
+}
+
+function obtenerTurnoActivoArgentina() {
+  const ahoraAr = new Date(Date.now() - 3 * 60 * 60 * 1000);
+  const min = ahoraAr.getUTCHours() * 60 + ahoraAr.getUTCMinutes();
+
+  if (min >= 20 * 60 + 55 || min < 10 * 60 + 10) {
+    return { key: 'NOCTURNA', path: 'Quiniela-Nocturna.aspx' };
+  }
+  if (min >= 17 * 60 + 55) {
+    return { key: 'VESPERTINA', path: 'Quiniela-Vespertina.aspx' };
+  }
+  if (min >= 14 * 60 + 55) {
+    return { key: 'MATUTINA', path: 'Quiniela-Matutina.aspx' };
+  }
+  if (min >= 11 * 60 + 55) {
+    return { key: 'PRIMERA', path: 'Quiniela-Primera.aspx' };
+  }
+  return { key: 'LA PREVIA', path: 'Quiniela-Previa.aspx' };
 }
 
 module.exports = async (req, res) => {
@@ -155,13 +175,20 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const [deHome, dePrevia, deNacional] = await Promise.all([
+    const turnoActual = obtenerTurnoActivoArgentina();
+    const tareas = [
       leerJugandoOnlineHome().catch(() => ({})),
-      leerPaginaTurnoJugando('LA PREVIA', 'Quiniela-Previa.aspx').catch(() => ({})),
+      leerPaginaTurnoJugando(turnoActual.key, turnoActual.path).catch(() => ({})),
       leerQuinielaNacionalPortada().catch(() => ({}))
-    ]);
+    ];
 
-    const resultados = { ...deNacional, ...dePrevia, ...deHome };
+    if (turnoActual.key !== 'LA PREVIA') {
+      tareas.push(leerPaginaTurnoJugando('LA PREVIA', 'Quiniela-Previa.aspx').catch(() => ({})));
+    }
+
+    const [deHome, deTurnoActual, deNacional, dePrevia = {}] = await Promise.all(tareas);
+    const resultados = { ...deNacional, ...dePrevia, ...deTurnoActual, ...deHome };
+
     return res.status(200).json({ ok: true, resultados });
   } catch (err) {
     return res.status(500).json({ ok: false, resultados: {} });
