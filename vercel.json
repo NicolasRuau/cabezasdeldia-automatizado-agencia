@@ -1,28 +1,11 @@
 {
   "headers": [
     {
-      "source": "/proxy-nacional/(.*)",
+      "source": "/api/(.*)",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" }
       ]
-    },
-    {
-      "source": "/proxy-jugando/(.*)",
-      "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" }
-      ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/proxy-nacional/:match*",
-      "destination": "https://quinielanacional1.com.ar/:match*"
-    },
-    {
-      "source": "/proxy-jugando/:match*",
-      "destination": "https://www.jugandoonline.com.ar/:match*"
     }
   ]
 }
