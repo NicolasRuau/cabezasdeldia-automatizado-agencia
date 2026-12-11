@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cabezas del Día - Agencia Ruau</title>
+  <link rel="icon" type="image/jpeg" href="Loteria de la Provincia.jpg">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    *:focus {
+      outline: none !important;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #000b9e;
+      font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+      user-select: none;
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      padding: 6px 10px 10px 10px;
+      background-color: #000b9e;
+    }
+
+    /* Encabezado */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 12px 8px 12px;
+      color: #ffffff;
+      height: 11vh;
+      min-height: 55px;
+    }
+
+    .datetime {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      line-height: 1.15;
+    }
+
+    .time {
+      font-size: 4.0vh;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+    }
+
+    .date {
+      font-size: 2.3vh;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+
+    .main-title {
+      font-size: 4.8vh;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      text-align: center;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-name {
+      font-size: 4.0vh;
+      font-weight: 900;
+      color: #ffea00;
+      text-shadow: 2px 2px 3px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand-logo {
+      height: 7.2vh;
+      width: 7.2vh;
+      border-radius: 50%;
+      object-fit: cover;
+      background-color: #ffffff;
+      border: 2px solid #ffffff;
+    }
+
+    /* Tabla */
+    table {
+      width: 100%;
+      height: 87vh;
+      border-collapse: collapse;
+      table-layout: fixed;
+      background-color: #ffffff;
+    }
+
+    th, td {
+      border: 1.5px solid #1a1a1a;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    /* Fila de encabezados */
+    thead th {
+      height: 14.5vh;
+      padding: 4px;
+      color: #ffffff;
+      font-weight: 900;
+    }
+
+    thead th:first-child {
+      background-color: #000b9e;
+      font-size: 3.0vh;
+      width: 17.5%;
+      white-space: nowrap;
+    }
+
+    .col-header {
+      background-color: #3f9100;
+      font-size: 3.1vh;
+    }
+
+    .col-header-content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .col-logo {
+      width: 6vh;
+      height: 6vh;
+      border-radius: 50%;
+      object-fit: cover;
+      background-color: #ffffff;
+      border: 1.5px solid #ffffff;
+    }
+
+    /* Filas de sorteos */
+    tbody tr {
+      height: calc(72.5vh / 5);
+    }
+
+    .row-label {
+      background-color: #ffffff;
+      color: #000b9e;
+      font-size: 4.1vh;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
+    td.cell {
+      padding: 0;
+      background-color: #ffffff;
+      font-size: 6.4vh;
+      font-weight: 900;
+      color: #000000;
+      cursor: pointer;
+    }
+
+    /* Filas pares con fondo celeste suave (PRIMERA y VESPERTINA) */
+    tbody tr:nth-child(even) td.cell,
+    tbody tr:nth-child(even) td.row-label {
+      background-color: #e4eaf5;
+    }
+
+    td.cell-disabled {
+      background-color: #d6dbe3;
+      color: #555555;
+      font-size: 4vh;
+      font-weight: 900;
+    }
+
+    /* Celda actualmente en edición */
+    td.cell.editing {
+      background-color: #fff59d !important;
+      box-shadow: inset 0 0 0 5px #000b9e;
+    }
+  </style>
+</head>
+<body tabindex="0">
+  <div class="container">
+    <div class="header">
+      <div class="datetime">
+        <div class="time" id="clock">00:00</div>
+        <div class="date" id="date">---</div>
+      </div>
+      <div class="main-title">CABEZAS DEL DÍA</div>
+      <div class="brand">
+        <span class="brand-name">"AGENCIA RUAU"</span>
+        <img src="Loteria de la Provincia.jpg" alt="Provincia" class="brand-logo">
+      </div>
+    </div>
+
+    <table id="cabezasTable">
+      <thead>
+        <tr>
+          <th></th>
+          <th class="col-header">
+            <div class="col-header-content">
+              <img src="Loteria de la Provincia.jpg" alt="Provincia" class="col-logo">
+              <span>PROVINCIA</span>
+            </div>
+          </th>
+          <th class="col-header">
+            <div class="col-header-content">
+              <img src="Loteria de la Ciudad.jpg" alt="Ciudad" class="col-logo">
+              <span>CIUDAD</span>
+            </div>
+          </th>
+          <th class="col-header">
+            <div class="col-header-content">
+              <img src="Loteria de Santa Fe.jpg" alt="Santa Fe" class="col-logo">
+              <span>SANTA FE</span>
+            </div>
+          </th>
+          <th class="col-header">
+            <div class="col-header-content">
+              <img src="Loteria de Cordoba.jpg" alt="Córdoba" class="col-logo">
+              <span>CÓRDOBA</span>
+            </div>
+          </th>
+          <th class="col-header">
+            <div class="col-header-content">
+              <img src="Loteria de Entre Rios.jpg" alt="Entre Ríos" class="col-logo">
+              <span>ENTRE RÍOS</span>
+            </div>
+          </th>
+          <th class="col-header">
+            <div class="col-header-content">
+              <img src="Loteria Uruguaya.jpg" alt="Montevideo" class="col-logo">
+              <span>MONTEVIDEO</span>
+            </div>
+          </th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const SORTEOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
+    const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
+    const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
+    const STORAGE_KEY = 'cabezas_agencia_ruau_v1';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_v1';
+
+    const HORARIOS_BORRADO = {
+      'LA PREVIA':  { h: 10, m: 5 },
+      'PRIMERA':    { h: 11, m: 50 },
+      'MATUTINA':   { h: 14, m: 20 },
+      'VESPERTINA': { h: 17, m: 50 },
+      'NOCTURNA':   { h: 20, m: 40 }
+    };
+
+    let datos = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    let ultimoBorrado = JSON.parse(localStorage.getItem(BORRADO_KEY)) || {};
+    let estadoSabado15 = false;
+
+    // Estado del modo edición
+    let editando = false;
+    let filaActiva = 0;
+    let colActiva = 0;
+
+    function enfocarTablero() {
+      window.focus();
+      if (document.body) {
+        document.body.focus({ preventScroll: true });
+      }
+    }
+
+    function guardarDatos() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(datos));
+    }
+
+    function montevideoMatutinaDeshabilitada(ahora) {
+      const dia = ahora.getDay(); // 6 = Sábado, 0 = Domingo, 1 = Lunes
+      const hora = ahora.getHours();
+      return (dia === 6 && hora >= 15) || dia === 0 || (dia === 1 && hora < 15);
+    }
+
+    function estaDeshabilitado(loteria, sorteo) {
+      if (loteria !== 'MONTEVIDEO') return false;
+      if (MONTEVIDEO_DESHABILITADOS.includes(sorteo)) return true;
+
+      return sorteo === 'MATUTINA' && montevideoMatutinaDeshabilitada(new Date());
+    }
+
+    function verificarBorradoAutomatico(ahora) {
+      const hoy = `${ahora.getFullYear()}-${ahora.getMonth() + 1}-${ahora.getDate()}`;
+      const minutosActuales = ahora.getHours() * 60 + ahora.getMinutes();
+      let huboCambios = false;
+
+      SORTEOS.forEach((sorteo) => {
+        const horario = HORARIOS_BORRADO[sorteo];
+        if (!horario) return;
+
+        const minutosBorrado = horario.h * 60 + horario.m;
+
+        if (minutosActuales >= minutosBorrado && ultimoBorrado[sorteo] !== hoy) {
+          LOTERIAS.forEach((loteria) => {
+            delete datos[`${sorteo}_${loteria}`];
+          });
+          ultimoBorrado[sorteo] = hoy;
+          huboCambios = true;
+        }
+      });
+
+      if (huboCambios) {
+        guardarDatos();
+        localStorage.setItem(BORRADO_KEY, JSON.stringify(ultimoBorrado));
+        renderCabezasTable();
+      }
+    }
+
+    function actualizarReloj() {
+      const ahora = new Date();
+      const horas = String(ahora.getHours()).padStart(2, '0');
+      const minutos = String(ahora.getMinutes()).padStart(2, '0');
+      document.getElementById('clock').textContent = `${horas}:${minutos}`;
+
+      const opciones = { weekday: 'long', day: 'numeric', month: 'long' };
+      const fechaTexto = ahora.toLocaleDateString('es-AR', opciones).replace(',', '').toUpperCase();
+      document.getElementById('date').textContent = fechaTexto;
+
+      const deshabilitadaAhora = montevideoMatutinaDeshabilitada(ahora);
+      if (deshabilitadaAhora !== estadoSabado15) {
+        estadoSabado15 = deshabilitadaAhora;
+        renderCabezasTable();
+      }
+
+      verificarBorradoAutomatico(ahora);
+    }
+
+    function renderCabezasTable() {
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = '';
+
+      SORTEOS.forEach((sorteo, rowIndex) => {
+        const tr = document.createElement('tr');
+
+        const tdLabel = document.createElement('td');
+        tdLabel.className = 'row-label';
+        tdLabel.textContent = sorteo;
+        tr.appendChild(tdLabel);
+
+        LOTERIAS.forEach((loteria, colIndex) => {
+          const td = document.createElement('td');
+
+          if (estaDeshabilitado(loteria, sorteo)) {
+            td.className = 'cell-disabled';
+            td.textContent = '-';
+          } else {
+            td.className = 'cell';
+            td.dataset.row = rowIndex;
+            td.dataset.col = colIndex;
+
+            const key = `${sorteo}_${loteria}`;
+            td.textContent = datos[key] || '';
+
+            if (editando && filaActiva === rowIndex && colActiva === colIndex) {
+              td.classList.add('editing');
+            }
+
+            td.addEventListener('click', () => {
+              editando = true;
+              filaActiva = rowIndex;
+              colActiva = colIndex;
+              actualizarResaltado();
+              enfocarTablero();
+            });
+          }
+
+          tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    function actualizarResaltado() {
+      document.querySelectorAll('td.cell').forEach((td) => {
+        const r = parseInt(td.dataset.row, 10);
+        const c = parseInt(td.dataset.col, 10);
+        if (editando && r === filaActiva && c === colActiva) {
+          td.classList.add('editing');
+        } else {
+          td.classList.remove('editing');
+        }
+      });
+    }
+
+    function actualizarCeldaActiva(nuevoValor) {
+      const sorteo = SORTEOS[filaActiva];
+      const loteria = LOTERIAS[colActiva];
+      const key = `${sorteo}_${loteria}`;
+
+      if (nuevoValor === '') {
+        delete datos[key];
+      } else {
+        datos[key] = nuevoValor;
+      }
+      guardarDatos();
+
+      const td = document.querySelector(`td.cell[data-row="${filaActiva}"][data-col="${colActiva}"]`);
+      if (td) td.textContent = nuevoValor;
+    }
+
+    function moverCelda(dRow, dCol) {
+      let r = filaActiva + dRow;
+      let c = colActiva + dCol;
+
+      while (r >= 0 && r < SORTEOS.length && c >= 0 && c < LOTERIAS.length) {
+        const siguiente = document.querySelector(`td.cell[data-row="${r}"][data-col="${c}"]`);
+        if (siguiente) {
+          filaActiva = r;
+          colActiva = c;
+          actualizarResaltado();
+          return;
+        }
+        r += dRow;
+        c += dCol;
+      }
+    }
+
+    function activarPantallaCompleta() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen()
+          .then(() => enfocarTablero())
+          .catch(() => enfocarTablero());
+      }
+    }
+
+    function esTeclaEnter(e) {
+      return e.key === 'Enter' || e.code === 'NumpadEnter' || e.keyCode === 13;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      // Bloquea Tab por completo para evitar focos sueltos
+      if (e.key === 'Tab' || e.keyCode === 9) {
+        e.preventDefault();
+        e.stopPropagation();
+        enfocarTablero();
+        return;
+      }
+
+      activarPantallaCompleta();
+
+      // Si no está editando: Enter entra directo en LA PREVIA - PROVINCIA
+      if (!editando) {
+        if (esTeclaEnter(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          editando = true;
+          filaActiva = 0; // LA PREVIA
+          colActiva = 0;  // PROVINCIA
+          actualizarResaltado();
+          enfocarTablero();
+        } else if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+          editando = true;
+          actualizarResaltado();
+          enfocarTablero();
+        }
+        return;
+      }
+
+      // Enter confirma y sale del modo edición
+      if (esTeclaEnter(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        editando = false;
+        actualizarResaltado();
+        enfocarTablero();
+        return;
+      }
+
+      // Flechas para moverse entre celdas
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        moverCelda(0, 1);
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        moverCelda(0, -1);
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        moverCelda(1, 0);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        moverCelda(-1, 0);
+        return;
+      }
+
+      // Delete (Supr) borra todo el contenido de la celda actual
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        actualizarCeldaActiva('');
+        return;
+      }
+
+      // Backspace borra el último dígito
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        const sorteo = SORTEOS[filaActiva];
+        const loteria = LOTERIAS[colActiva];
+        const actual = datos[`${sorteo}_${loteria}`] || '';
+        actualizarCeldaActiva(actual.slice(0, -1));
+        return;
+      }
+
+      // Escribir números (0 al 9)
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        const sorteo = SORTEOS[filaActiva];
+        const loteria = LOTERIAS[colActiva];
+        const actual = datos[`${sorteo}_${loteria}`] || '';
+
+        if (actual.length < 4) {
+          const nuevo = actual + e.key;
+          actualizarCeldaActiva(nuevo);
+
+          // Al completar los 4 dígitos, salta solo a la siguiente columna
+          if (nuevo.length === 4) {
+            moverCelda(0, 1);
+          }
+        }
+      }
+    }, true);
+
+    // Inicialización y captura automática de foco al abrir
+    actualizarReloj();
+    setInterval(actualizarReloj, 1000);
+    renderCabezasTable();
+    enfocarTablero();
+
+    document.addEventListener('DOMContentLoaded', enfocarTablero);
+    window.addEventListener('load', () => {
+      enfocarTablero();
+      setTimeout(enfocarTablero, 150);
+      setTimeout(enfocarTablero, 500);
+      setTimeout(enfocarTablero, 1200);
+    });
+    window.addEventListener('focus', enfocarTablero);
+  </script>
+</body>
+</html>
