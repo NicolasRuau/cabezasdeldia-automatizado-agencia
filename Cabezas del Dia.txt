@@ -288,10 +288,10 @@
     const LOTERIAS = ['PROVINCIA', 'CIUDAD', 'SANTA FE', 'CORDOBA', 'ENTRE RIOS', 'MONTEVIDEO'];
     const MONTEVIDEO_DESHABILITADOS = ['LA PREVIA', 'PRIMERA', 'VESPERTINA'];
 
-    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v4';
-    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v4';
-    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v4';
-    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v4';
+    const STORAGE_KEY = 'cabezas_agencia_ruau_api_v5';
+    const MANUAL_KEY = 'cabezas_manual_agencia_ruau_api_v5';
+    const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v5';
+    const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v5';
 
     // Borra 10 minutos antes y comienza a buscar 1 minuto después de la hora oficial
     const VENTANAS_SORTEO = {
@@ -309,6 +309,7 @@
     let estadoSabado15 = false;
 
     let editando = false;
+    let reemplazarCelda = false;
     let filaActiva = 0;
     let colActiva = 0;
 
@@ -531,6 +532,7 @@
 
             td.addEventListener('click', () => {
               editando = true;
+              reemplazarCelda = true;
               filaActiva = rowIndex;
               colActiva = colIndex;
               actualizarResaltado();
@@ -584,6 +586,7 @@
         if (siguiente) {
           filaActiva = r;
           colActiva = c;
+          reemplazarCelda = true;
           actualizarResaltado();
           return;
         }
@@ -619,6 +622,7 @@
           e.preventDefault();
           e.stopPropagation();
           editando = true;
+          reemplazarCelda = true;
           filaActiva = 0;
           colActiva = 0;
           actualizarResaltado();
@@ -627,6 +631,7 @@
           e.preventDefault();
           e.stopPropagation();
           editando = true;
+          reemplazarCelda = true;
           actualizarResaltado();
           enfocarTablero();
         }
@@ -637,6 +642,7 @@
         e.preventDefault();
         e.stopPropagation();
         editando = false;
+        reemplazarCelda = false;
         actualizarResaltado();
         enfocarTablero();
         return;
@@ -665,12 +671,14 @@
 
       if (e.key === 'Delete') {
         e.preventDefault();
+        reemplazarCelda = true;
         actualizarCeldaActiva('');
         return;
       }
 
       if (e.key === 'Backspace') {
         e.preventDefault();
+        reemplazarCelda = false;
         const sorteo = SORTEOS[filaActiva];
         const loteria = LOTERIAS[colActiva];
         const actual = datos[`${sorteo}_${loteria}`] || '';
@@ -682,7 +690,8 @@
         e.preventDefault();
         const sorteo = SORTEOS[filaActiva];
         const loteria = LOTERIAS[colActiva];
-        const actual = datos[`${sorteo}_${loteria}`] || '';
+        const actual = reemplazarCelda ? '' : (datos[`${sorteo}_${loteria}`] || '');
+        reemplazarCelda = false;
 
         if (actual.length < 4) {
           const nuevo = actual + e.key;
@@ -716,6 +725,7 @@
     cicloSincronizacion();
 
     document.addEventListener('DOMContentLoaded', enfocarTablero);
+    document.addEventListener('fullscreenchange', enfocarTablero);
     window.addEventListener('load', () => {
       enfocarTablero();
       setTimeout(enfocarTablero, 150);

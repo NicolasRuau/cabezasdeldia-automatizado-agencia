@@ -20,6 +20,14 @@ const MAPA_TURNOS = {
   'NOCTURNA':   'NOCTURNA'
 };
 
+const LISTA_TURNOS = [
+  { key: 'LA PREVIA',  path: 'Quiniela-Previa.aspx',     desdeMin: 10 * 60 + 10 },
+  { key: 'PRIMERA',    path: 'Quiniela-Primera.aspx',    desdeMin: 11 * 60 + 55 },
+  { key: 'MATUTINA',   path: 'Quiniela-Matutina.aspx',   desdeMin: 14 * 60 + 55 },
+  { key: 'VESPERTINA', path: 'Quiniela-Vespertina.aspx', desdeMin: 17 * 60 + 55 },
+  { key: 'NOCTURNA',   path: 'Quiniela-Nocturna.aspx',   desdeMin: 20 * 60 + 55 }
+];
+
 const ORDEN_TURNOS = ['LA PREVIA', 'PRIMERA', 'MATUTINA', 'VESPERTINA', 'NOCTURNA'];
 
 function limpiarHtmlATexto(html) {
@@ -40,16 +48,13 @@ function formatearNumero(raw) {
 }
 
 async function fetchHtml(url) {
-  const sep = url.includes('?') ? '&' : '?';
-  const urlSinCache = `${url}${sep}_=${Date.now()}`;
-
-  const resp = await fetch(urlSinCache, {
-    signal: AbortSignal.timeout(4500),
+  const resp = await fetch(url, {
+    signal: AbortSignal.timeout(8000),
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'es-AR,es;q=0.9',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
       'Pragma': 'no-cache'
     }
   });
@@ -64,7 +69,7 @@ async function fetchHtml(url) {
 }
 
 async function leerJugandoOnlineHome() {
-  const html = await fetchHtml('https://www.jugandoonline.com.ar/rHome.aspx');
+  const html = await fetchHtml('https://www.jugandoonline.com.ar/');
   if (!html) return {};
 
   let texto = limpiarHtmlATexto(html);
@@ -146,23 +151,15 @@ async function leerQuinielaNacionalPortada() {
   return resultados;
 }
 
-function obtenerTurnoActivoArgentina() {
+function obtenerTurnosDelDiaArgentina() {
   const ahoraAr = new Date(Date.now() - 3 * 60 * 60 * 1000);
   const min = ahoraAr.getUTCHours() * 60 + ahoraAr.getUTCMinutes();
 
-  if (min >= 20 * 60 + 55 || min < 10 * 60 + 10) {
-    return { key: 'NOCTURNA', path: 'Quiniela-Nocturna.aspx' };
+  if (min < 10 * 60 + 10) {
+    return [LISTA_TURNOS[4]]; // Antes de las 10:10 consulta la Nocturna de la noche anterior
   }
-  if (min >= 17 * 60 + 55) {
-    return { key: 'VESPERTINA', path: 'Quiniela-Vespertina.aspx' };
-  }
-  if (min >= 14 * 60 + 55) {
-    return { key: 'MATUTINA', path: 'Quiniela-Matutina.aspx' };
-  }
-  if (min >= 11 * 60 + 55) {
-    return { key: 'PRIMERA', path: 'Quiniela-Primera.aspx' };
-  }
-  return { key: 'LA PREVIA', path: 'Quiniela-Previa.aspx' };
+
+  return LISTA_TURNOS.filter((t) => min >= t.desdeMin);
 }
 
 module.exports = async (req, res) => {
@@ -175,20 +172,15 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const turnoActual = obtenerTurnoActivoArgentina();
-    const tareas = [
+    const turnosActivos = obtenerTurnosDelDiaArgentina();
+
+    const [deHome, deNacional, ...deTurnos] = await Promise.all([
       leerJugandoOnlineHome().catch(() => ({})),
-      leerPaginaTurnoJugando(turnoActual.key, turnoActual.path).catch(() => ({})),
-      leerQuinielaNacionalPortada().catch(() => ({}))
-    ];
+      leerQuinielaNacionalPortada().catch(() => ({})),
+      ...turnosActivos.map((t) => leerPaginaTurnoJugando(t.key, t.path).catch(() => ({})))
+    ]);
 
-    if (turnoActual.key !== 'LA PREVIA') {
-      tareas.push(leerPaginaTurnoJugando('LA PREVIA', 'Quiniela-Previa.aspx').catch(() => ({})));
-    }
-
-    const [deHome, deTurnoActual, deNacional, dePrevia = {}] = await Promise.all(tareas);
-    const resultados = { ...deNacional, ...dePrevia, ...deTurnoActual, ...deHome };
-
+    const resultados = Object.assign({}, deNacional, ...deTurnos, deHome);
     return res.status(200).json({ ok: true, resultados });
   } catch (err) {
     return res.status(500).json({ ok: false, resultados: {} });
