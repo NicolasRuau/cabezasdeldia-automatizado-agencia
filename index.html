@@ -293,6 +293,15 @@
     const BORRADO_KEY = 'ultimo_borrado_agencia_ruau_api_v5';
     const BORRADOS_VALORES_KEY = 'valores_borrados_agencia_ruau_api_v5';
 
+    // Feriados fijos sin sorteo (formato 'MM-DD', valen todos los años)
+    const FERIADOS_FIJOS = [
+      '01-01', // 1 de enero (Año Nuevo)
+      '05-25', // 25 de mayo (Revolución de Mayo)
+      '07-09', // 9 de julio (Día de la Independencia)
+      '12-08', // 8 de diciembre (Inmaculada Concepción)
+      '12-25'  // 25 de diciembre (Navidad)
+    ];
+
     // Borra 10 minutos antes y comienza a buscar 1 minuto después de la hora oficial
     const VENTANAS_SORTEO = {
       'LA PREVIA':  { borrarMin: 10 * 60 + 5,  inicioMin: 10 * 60 + 16 }, // Borra 10:05 | Busca 10:16
@@ -325,6 +334,13 @@
       localStorage.setItem(MANUAL_KEY, JSON.stringify(manuales));
     }
 
+    function esDiaSinSorteo(fecha = new Date()) {
+      if (fecha.getDay() === 0) return true; // Domingos sin sorteo
+      const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+      const dia = String(fecha.getDate()).padStart(2, '0');
+      return FERIADOS_FIJOS.includes(`${mes}-${dia}`);
+    }
+
     function montevideoMatutinaDeshabilitada(ahora) {
       const dia = ahora.getDay();
       const hora = ahora.getHours();
@@ -341,6 +357,14 @@
       return `${fecha.getFullYear()}-${fecha.getMonth() + 1}-${fecha.getDate()}`;
     }
 
+    function obtenerUltimoDiaConSorteoAnterior(ahora) {
+      const d = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 1);
+      while (esDiaSinSorteo(d)) {
+        d.setDate(d.getDate() - 1);
+      }
+      return d;
+    }
+
     function obtenerCicloSorteo(sorteo, ahora = new Date()) {
       const ventana = VENTANAS_SORTEO[sorteo];
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
@@ -352,14 +376,17 @@
         };
       }
 
-      const ayer = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 1);
+      const ultimoDiaHabil = obtenerUltimoDiaConSorteoAnterior(ahora);
       return {
-        cicloId: formatearFechaClave(ayer),
+        cicloId: formatearFechaClave(ultimoDiaHabil),
         habilitadoBuscar: true
       };
     }
 
     function verificarBorradoAutomatico(ahora) {
+      // Domingos y feriados sin sorteo: conserva los números de la última jornada hábil
+      if (esDiaSinSorteo(ahora)) return;
+
       let huboCambios = false;
 
       SORTEOS.forEach((sorteo) => {
@@ -434,6 +461,8 @@
     async function sincronizarResultados() {
       const ahora = new Date();
       verificarBorradoAutomatico(ahora);
+
+      if (esDiaSinSorteo(ahora)) return;
 
       const minActual = ahora.getHours() * 60 + ahora.getMinutes();
       if (minActual < 7 * 60 + 25 || minActual > 21 * 60 + 35) return;
@@ -603,6 +632,16 @@
       }
     }
 
+    let wakeLock = null;
+    async function mantenerPantallaEncendida() {
+      try {
+        if ('wakeLock' in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; });
+        }
+      } catch (err) {}
+    }
+
     function esTeclaEnter(e) {
       return e.key === 'Enter' || e.code === 'NumpadEnter' || e.keyCode === 13;
     }
@@ -616,6 +655,7 @@
       }
 
       activarPantallaCompleta();
+      mantenerPantallaEncendida();
 
       if (!editando) {
         if (esTeclaEnter(e)) {
@@ -714,7 +754,10 @@
     }
     window.addEventListener('mousemove', resetearMouse);
     window.addEventListener('keydown', resetearMouse);
-    window.addEventListener('click', resetearMouse);
+    window.addEventListener('click', () => {
+      resetearMouse();
+      mantenerPantallaEncendida();
+    });
 
     actualizarReloj();
     setInterval(actualizarReloj, 1000);
@@ -728,6 +771,7 @@
     document.addEventListener('fullscreenchange', enfocarTablero);
     window.addEventListener('load', () => {
       enfocarTablero();
+      mantenerPantallaEncendida();
       setTimeout(enfocarTablero, 150);
       setTimeout(enfocarTablero, 500);
       setTimeout(enfocarTablero, 1200);
@@ -740,6 +784,7 @@
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         enfocarTablero();
+        mantenerPantallaEncendida();
         actualizarReloj();
         sincronizarResultados();
       }
